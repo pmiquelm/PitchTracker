@@ -204,6 +204,7 @@ dialog.clip::backdrop { background: rgb(0 0 0 / .6); }
 .clip .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .clip #clip-player { position: absolute; inset: 0; width: 100%; height: 100%; }
 .clip iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.clip-unmute { position: absolute; left: 10px; bottom: 44px; z-index: 2; padding: 6px 12px; border: 0; border-radius: 999px; background: rgb(0 0 0 / .75); color: #fff; font: inherit; font-size: .9rem; cursor: pointer; }
 
 /* pitch tiles */
 .tiles { display: flex; flex-wrap: wrap; gap: 2px; justify-content: flex-end; }
