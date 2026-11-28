@@ -888,9 +888,26 @@ function watch(p) {
     mine.player = new window.YT.Player('clip-player', {
       host: 'https://www.youtube-nocookie.com',
       videoId: id,
-      playerVars: { rel: 0, playsinline: 1, start: Math.floor(p.video) },
+      playerVars: { rel: 0, playsinline: 1, autoplay: 1, start: Math.floor(p.video) },
       events: {
-        onReady: () => { msg.hidden = true; mine.player.seekTo(p.video, true); mine.player.playVideo(); },
+        onReady: () => {
+          msg.hidden = true;
+          const pl = mine.player;
+          pl.seekTo(p.video, true);
+          pl.playVideo();
+          // Browsers (iPhones above all) may refuse to start a video with sound that the page
+          // starts by itself. Then start it muted, which they allow, with a button to unmute.
+          setTimeout(() => {
+            if (clip !== mine || !pl.getPlayerState) return;
+            const st = pl.getPlayerState();
+            if (st === 1 || st === 3 || st === 0) return; // playing, buffering or ended: it started
+            pl.mute();
+            pl.playVideo();
+            const unmute = h('button', { class: 'clip-unmute', text: '🔇 Tap to unmute',
+              onclick: () => { pl.unMute(); pl.playVideo(); unmute.remove(); } });
+            box.append(unmute);
+          }, 1200);
+        },
         onError: (e) => {
           msg.hidden = false;
           msg.replaceChildren(e.data === 101 || e.data === 150 || e.data === 153 ? "This video's owner doesn't let it play outside YouTube. " : "YouTube couldn't play this video. ",
