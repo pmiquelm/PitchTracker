@@ -898,7 +898,7 @@ function watch(p) {
           // Browsers (iPhones above all) may refuse to start a video with sound that the page
           // starts by itself. Then start it muted, which they allow, with a button to unmute.
           setTimeout(() => {
-            if (clip !== mine || !pl.getPlayerState) return;
+            if (clip !== mine || mine.failed || !pl.getPlayerState) return;
             const st = pl.getPlayerState();
             if (st === 1 || st === 3 || st === 0) return; // playing, buffering or ended: it started
             pl.mute();
@@ -909,6 +909,8 @@ function watch(p) {
           }, 1200);
         },
         onError: (e) => {
+          mine.failed = true; // no "Tap to unmute" over the reason it can't play
+          box.querySelector('.clip-unmute')?.remove();
           msg.hidden = false;
           msg.replaceChildren(e.data === 101 || e.data === 150 || e.data === 153 ? "This video's owner doesn't let it play outside YouTube. " : "YouTube couldn't play this video. ",
             h('a', { href: game.video, target: '_blank', rel: 'noopener', text: 'Open it on YouTube' }));
