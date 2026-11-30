@@ -12,6 +12,7 @@ import {
 } from './model.js';
 import { gamePlayers, gameTeams, OUTCOMES, RUNNING } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
+import { ADJUSTED, adjustAll } from './adjust.js';
 
 const STORE = 'pt-dashboard';
 const PREFS = 'pt-dashboard-prefs';
@@ -26,7 +27,8 @@ let loadedAt = 0;
 let loading = false;
 const ui = {
   tab: 'games', session: 'game', game: null, hitter: null, pitcher: null, hitTeam: null, pitTeam: null, lbTeam: null, follow: true,
-  hitCmp: 'qab', pitCmp: 'strike', hitSort: null, pitSort: null, hitVsSort: null, pitVsSort: null,
+  hitCmp: 'qab', pitCmp: 'strike', hitSort: null, pitSort: null, hitVsSort: null, pitVsSort: null, hitAdjSort: null, pitAdjSort: null,
+  adjust: false,
   ...readPrefs(),
 };
 // Charts are drawn once the page is on screen (they need its width), and again when the width changes.
@@ -65,12 +67,13 @@ function readPrefs() {
   if (['games', 'hitters', 'pitchers', 'leaders'].includes(p.tab)) out.tab = p.tab;
   if (['game', 'bp', 'all'].includes(p.session)) out.session = p.session;
   if (typeof p.follow === 'boolean') out.follow = p.follow;
+  if (typeof p.adjust === 'boolean') out.adjust = p.adjust;
   for (const k of ['hitTeam', 'pitTeam', 'lbTeam', 'hitCmp', 'pitCmp']) if (typeof p[k] === 'string') out[k] = p[k];
   return out;
 }
 function savePrefs() {
   writeJson(PREFS, { tab: ui.tab, session: ui.session, follow: ui.follow, hitTeam: ui.hitTeam, pitTeam: ui.pitTeam, lbTeam: ui.lbTeam,
-    hitCmp: ui.hitCmp, pitCmp: ui.pitCmp });
+    hitCmp: ui.hitCmp, pitCmp: ui.pitCmp, adjust: ui.adjust });
 }
 
 const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`);
@@ -1109,6 +1112,39 @@ const METRICS = {
 const fmtMetric = (m, v) => (m.fmt === 'avg' ? avg(v) : pct(v));
 const metricOf = (role, id) => METRICS[role].find((m) => m.id === id) || METRICS[role][0];
 
+// ---------- adjusted for opponents (adjust.js) ----------
+// Fitted once per load and session choice: every game in the selection, all teams.
+
+let adjCache = null;
+function adjusted(plays) {
+  if (!adjCache || adjCache.model !== model || adjCache.session !== ui.session) adjCache = { model, session: ui.session, value: adjustAll(plays) };
+  return adjCache.value;
+}
+
+// The adjusted numbers of a player (by key) or, with no player, a team, on metric m:
+// { n, raw, adj, opp, league } or null where m isn't adjusted.
+function adjOf(adj, role, m, person, team) {
+  const fitted = ADJUSTED[m.id] && adj[m.id];
+  if (!fitted) return null;
+  const batter = role === 'batter';
+  const r = person ? (batter ? fitted.batter : fitted.pitcher).get(person.key) : (batter ? fitted.bTeam : fitted.pTeam).get(team);
+  return r ? { ...r, league: fitted.league } : null;
+}
+
+// A difference between rates: points for percentages (+3.1), thousandths for averages (+.012).
+const fmtDiff = (m, d) => (d === null || d === undefined ? '–' : m.fmt === 'avg'
+  ? `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(3).replace(/^0/, '')}` : sgn(d * 100));
+
+// How the opponents faced moved a rate, in words, for the side `role` is on.
+function oppWords(m, a, role) {
+  const d = a.opp - a.league;
+  if (Math.abs(d) < 0.005) return 'Opponents about average';
+  // Opponents that push the rate the player's bad way made it harder for them.
+  const goodUp = !m.lowGood;
+  const tough = m.neutral ? null : (d > 0) !== goodUp;
+  return `Opponents ${fmtDiff(m, d)} vs league${tough === null ? '' : tough ? ' (tougher)' : ' (easier)'}`;
+}
+
 const TEAM = '__team__';
 const ALL = '__all__'; // the leaderboards' "All teams"
 
@@ -1133,6 +1169,8 @@ function renderPeople(main, plays, role) {
   const subject = person ? person.plays : teamPlays;
   const s = person ? person.line : teamLine;
   const word = batter ? 'hitters' : 'pitchers';
+  const adj = adjusted(plays);
+  const adjust = (m) => adjOf(adj, role, m, person, team);
 
   main.append(h('div', { class: 'controls' },
     h('select', { 'aria-label': 'Team', onchange: (e) => go({ [teamKey]: e.target.value, [personKey]: TEAM }, false) },
@@ -1144,7 +1182,7 @@ function renderPeople(main, plays, role) {
   main.append(h('section', { class: 'person' },
     h('h1', { text: person ? person.name : `${team} ${word}` }),
     h('p', { class: 'muted', text: `${person ? `${team} · ` : ''}${plural(s.games, 'game')} · ${plural(s.pa, batter ? 'plate appearance' : 'batter faced', batter ? 'plate appearances' : 'batters faced')} · ${plural(s.pitch.pitches, 'pitch', 'pitches')} recorded` }),
-    kpis(role, s, person ? teamLine : null)));
+    kpis(role, s, person ? teamLine : null, adjust)));
 
   // Game by game
   const trendMetrics = METRICS[role].filter((m) => m.trend);
@@ -1153,8 +1191,9 @@ function renderPeople(main, plays, role) {
     trends(trendMetrics, byGame(subject, model.games), person ? byGame(teamPlays, model.games) : null, s)));
 
   // Within the team
-  main.append(compareSection(role, roster, teamLine, person));
+  main.append(compareSection(role, roster, teamLine, person, adj, team));
   main.append(peopleTable(role, roster, teamLine, person));
+  main.append(adjustedTable(role, roster, person, adj, team));
 
   if (person) {
     const counts = outcomeCounts(person.plays);
@@ -1177,17 +1216,20 @@ function renderPeople(main, plays, role) {
   if (person) main.append(paList(person.plays, role));
 }
 
-function kpis(role, s, team) {
+function kpis(role, s, team, adjust) {
   const batter = role === 'batter';
   const pn = s.pitch;
   const card = (m, extraHint) => {
     const v = m.get(s);
     const den = m.den(s);
     const t = team ? m.get(team) : null;
+    const a = adjust(m);
     return h('div', { class: `kpi${den && den < 5 ? ' thin' : ''}` },
       h('span', { class: 'kpi-l', text: m.long }),
       h('span', { class: 'kpi-v', text: fmtMetric(m, v) }),
       h('span', { class: 'kpi-h', text: extraHint || `${m.num(s)} of ${den} ${m.noun}` }),
+      a ? h('span', { class: 'kpi-a', title: `Against average opponents. ${oppWords(m, a, role)}. League ${fmtMetric(m, a.league)}.` },
+        'Adjusted ', h('strong', { text: fmtMetric(m, a.adj) })) : null,
       team ? h('span', { class: `kpi-t${({ 1: ' up', '-1': ' down' })[better(m, v, t)] || ''}`, text: `Team ${fmtMetric(m, t)}` }) : null);
   };
   const plain = (label, value, hint) => h('div', { class: 'kpi' }, h('span', { class: 'kpi-l', text: label }), h('span', { class: 'kpi-v', text: value }), h('span', { class: 'kpi-h', text: hint }));
@@ -1311,7 +1353,7 @@ const dotR = (den, maxDen, lo, hi) => lo + (hi - lo) * Math.sqrt(Math.max(0, den
 
 // The team side by side on one metric: a row per player, the dot their rate (fastball and curveball
 // dots too where it applies), the dashed line the team's.
-function compareSection(role, roster, teamLine, person) {
+function compareSection(role, roster, teamLine, person, adj, team) {
   const key = role === 'batter' ? 'hitCmp' : 'pitCmp';
   // The stat picked, or the first one anybody has numbers for (no pitches recorded: no QAB).
   const has = (x) => roster.some((p) => x.den(p.line) > 0);
@@ -1320,25 +1362,37 @@ function compareSection(role, roster, teamLine, person) {
     ...METRICS[role].map((x) => h('button', { class: x.id === m.id ? 'chip on' : 'chip', 'aria-pressed': String(x.id === m.id),
       onclick: () => { ui[key] = x.id; savePrefs(); render(); }, text: x.label })));
   const chart = h('div', { class: 'chart-box cmp' });
-  const rows = roster.map((p) => ({ p, v: m.get(p.line), den: m.den(p.line) })).filter((r) => r.den > 0)
+  const can = !!ADJUSTED[m.id];
+  const on = can && ui.adjust;
+  const rows = roster.map((p) => {
+    const r = { p, v: m.get(p.line), den: m.den(p.line) };
+    if (on) { r.a = adjOf(adj, role, m, p); r.raw = r.v; r.v = r.a ? r.a.adj : null; }
+    return r;
+  }).filter((r) => r.den > 0)
     .sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || b.den - a.den);
-  later(() => drawCompare(chart, m, rows, m.get(teamLine), person, role));
+  const teamA = on ? adjOf(adj, role, m, null, team) : null;
+  later(() => drawCompare(chart, m, rows, on ? teamA?.adj ?? null : m.get(teamLine), person, role, on));
+  const toggle = h('label', { class: `adj-toggle${can ? '' : ' off'}` },
+    h('input', { type: 'checkbox', checked: on, disabled: !can, onchange: (e) => { ui.adjust = e.target.checked; savePrefs(); render(); } }),
+    ' Adjust for opponents', can ? null : h('span', { class: 'muted', text: ` (not for ${m.label})` }));
   return h('section', { id: role === 'batter' ? 'hit-compare' : 'pit-compare' },
-    h('h2', { text: `Compare ${role === 'batter' ? 'hitters' : 'pitchers'}` }), chips,
-    h('p', { class: 'muted small', text: `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Bigger dots rest on more; hollow ones on fewer than 5. Tap a name to open that player.` }),
+    h('h2', { text: `Compare ${role === 'batter' ? 'hitters' : 'pitchers'}` }), chips, toggle,
+    h('p', { class: 'muted small', text: on
+      ? `${m.long} against average opponents: the dot is the adjusted rate, the small ring their own, and the line how far the opponents they faced moved it. Few chances pull a player toward the team. The dashed line is the whole team, adjusted. Tap a name to open that player.`
+      : `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Bigger dots rest on more; hollow ones on fewer than 5. Tap a name to open that player.` }),
     rows.length ? chart : empty('Nothing to compare yet.'));
 }
 
-function drawCompare(el, m, rows, teamV, person, role) {
+function drawCompare(el, m, rows, teamV, person, role, adjusted = false) {
   const W = Math.max(280, el.clientWidth);
   const rowH = 26;
   const L = Math.min(150, Math.round(W * 0.34));
   const R = 48;
   const T = 18;
   const H = T + rows.length * rowH + 6;
-  const max = m.fmt === 'avg' ? Math.max(0.5, ...rows.map((r) => r.v ?? 0)) : 1;
+  const max = m.fmt === 'avg' ? Math.max(0.5, ...rows.map((r) => Math.max(r.v ?? 0, r.raw ?? 0))) : 1;
   const x = (v) => L + (v / max) * (W - L - R);
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img', 'aria-label': `${m.long} by player` });
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img', 'aria-label': `${m.long} by player${adjusted ? ', adjusted for opponents' : ''}` });
   for (const v of [0, max / 2, max]) {
     svg.append(s('line', { x1: x(v), x2: x(v), y1: T - 4, y2: H - 4, class: 'grid' }));
     const t = s('text', { x: x(v), y: 11, class: 'axis', 'text-anchor': v === 0 ? 'start' : v === max ? 'end' : 'middle' });
@@ -1361,7 +1415,12 @@ function drawCompare(el, m, rows, teamV, person, role) {
     g.append(name);
     g.append(s('line', { x1: L, x2: W - R, y1: cy, y2: cy, class: 'track' }));
     const types = [];
-    if (m.type) {
+    if (adjusted && r.raw !== null && r.raw !== undefined && r.v !== null) {
+      // Where they'd be unadjusted: a small ring, joined to the adjusted dot.
+      g.append(s('line', { x1: x(r.raw), x2: x(r.v), y1: cy, y2: cy, class: 'shift' }));
+      g.append(s('circle', { cx: x(r.raw), cy, r: 3, class: 'raw-pt' }));
+    }
+    if (m.type && !adjusted) {
       for (const t of ['FB', 'CB']) {
         const [v, den] = m.type(r.p.line, t);
         if (v === null) continue;
@@ -1380,6 +1439,15 @@ function drawCompare(el, m, rows, teamV, person, role) {
     svg.append(g);
     hoverTip(g, () => {
       g.classList.add('hot');
+      if (adjusted) {
+        return { key: i, lines: [
+          tipHead(nm),
+          tipVal(fmtMetric(m, r.v), 'vs average opponents'),
+          tipLine(`Own ${fmtMetric(m, r.raw)} (${m.num(r.p.line)} of ${r.den} ${m.noun})`, ''),
+          r.a ? tipLine(oppWords(m, r.a, role)) : null,
+          r.a ? tipLine(`League ${fmtMetric(m, r.a.league)}${teamV !== null ? ` · team ${fmtMetric(m, teamV)}` : ''}`) : null,
+        ] };
+      }
       return { key: i, lines: [
         tipHead(nm),
         tipVal(fmtMetric(m, r.v), `${m.num(r.p.line)} of ${r.den} ${m.noun}`),
@@ -1420,6 +1488,29 @@ function peopleTable(role, roster, teamLine, person) {
       sortKey: batter ? 'hitSort' : 'pitSort', defaultCol: batter ? 'PA' : 'BF', nameHead: batter ? 'Hitter' : 'Pitcher', cols,
       rows: roster.map((p) => ({ key: p.key, name: p.name, line: p.line, sel: !!person && p.key === person.key, open: () => openPerson(role, p) })),
       foot: { name: 'Whole team', line: teamLine },
+    }));
+}
+
+// Each adjusted rate for every player in the team: against average opponents, and how much the
+// opponents they faced moved it (points against the league).
+function adjustedTable(role, roster, person, adj, team) {
+  const batter = role === 'batter';
+  const ms = METRICS[role].filter((m) => ADJUSTED[m.id] && adj[m.id]);
+  if (!ms.length || !roster.length) return null;
+  const cols = [];
+  for (const m of ms) {
+    cols.push({ label: m.label, get: (s) => s[m.id]?.adj ?? null, fmt: (v) => fmtMetric(m, v) });
+    cols.push({ label: `${m.label} opp.`, get: (s) => (s[m.id] ? s[m.id].opp - s[m.id].league : null), fmt: (v) => fmtDiff(m, v), opp: true });
+  }
+  const lineOf = (p) => Object.fromEntries(ms.map((m) => [m.id, adjOf(adj, role, m, p, team)]));
+  const league = ms.map((m) => `${m.label} ${fmtMetric(m, adj[m.id].league)}`).join(' · ');
+  return h('section', { id: batter ? 'hit-adjusted' : 'pit-adjusted' }, h('h2', { text: 'Against average opponents' }),
+    h('p', { class: 'muted small', text: `Each rate as it would be against an average ${batter ? 'pitcher and defense' : 'lineup'}, from every game in the sheet fitted together, so the ${batter ? 'pitchers' : 'hitters'} faced are judged by what they did against everyone else. A player with few chances is pulled toward the team. "opp." is how much the opponents faced pushed the rate, in points against the league: for a ${batter ? "hitter's K %, +3 means pitchers who strike out 3 points more than average" : "pitcher's K %, +3 means lineups that strike out 3 points more than average"}. The more teams' games are in the sheet, the more this can be trusted.` }),
+    h('p', { class: 'muted small', text: `League: ${league}.` }),
+    sortTable({
+      sortKey: batter ? 'hitAdjSort' : 'pitAdjSort', defaultCol: ms[0].label, nameHead: batter ? 'Hitter' : 'Pitcher', cols,
+      rows: roster.map((p) => ({ key: p.key, name: p.name, line: lineOf(p), sel: !!person && p.key === person.key, open: () => openPerson(role, p) })),
+      foot: { name: 'Whole team', line: Object.fromEntries(ms.map((m) => [m.id, adjOf(adj, role, m, null, team)])) },
     }));
 }
 
