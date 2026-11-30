@@ -10,9 +10,10 @@ import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
 } from './model.js';
-import { gamePlayers, gameTeams, OUTCOMES, RUNNING } from './winprob.js';
+import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
-import { ADJUSTED, adjustAll } from './adjust.js';
+import { ADJUSTED, adjustAll, PRIOR_CHANCES } from './adjust.js';
+import { helpSections } from './help.js';
 
 const STORE = 'pt-dashboard';
 const PREFS = 'pt-dashboard-prefs';
@@ -383,12 +384,15 @@ function render() {
       onclick: () => go({ tab: id }), text: label,
     }))),
     h('div', { class: 'tools' }, session,
-      h('button', { id: 'refresh', class: 'icon', title: 'Read the sheet again', 'aria-label': 'Refresh', onclick: () => load(), text: '↻' })));
+      h('button', { id: 'refresh', class: 'icon', title: 'Read the sheet again', 'aria-label': 'Refresh', onclick: () => load(), text: '↻' }),
+      h('button', { id: 'help', class: `icon help${ui.tab === 'help' ? ' on' : ''}`, title: 'How the numbers work', 'aria-label': 'How the numbers work',
+        'aria-pressed': String(ui.tab === 'help'), onclick: () => (ui.tab === 'help' ? history.back() : openHelp()), text: '?' })));
   const main = h('main', { class: 'page' });
   const plays = filterSession(model.plays, ui.session);
   if (ui.tab === 'games') renderGames(main);
   else if (ui.tab === 'hitters') renderPeople(main, plays, 'batter');
   else if (ui.tab === 'pitchers') renderPeople(main, plays, 'pitcher');
+  else if (ui.tab === 'help') renderHelp(main);
   else renderLeaders(main, plays);
   const footer = h('footer', { class: 'foot' },
     h('span', { id: 'status', text: `Read from the sheet ${ago(loadedAt)}` }),
@@ -649,7 +653,7 @@ function wpSection(game) {
   }
   const team = wpSide(game) === 'home' ? game.home : game.away;
   return h('section', { class: 'wp' },
-    h('h2', { text: `Win probability${team ? `: ${team}` : ''}` }),
+    h('h2', {}, `Win probability${team ? `: ${team}` : ''} `, helpLink('help-wp', 'win probability')),
     lede,
     h('div', { class: 'chart', id: 'wp-chart' }),
     h('p', { class: 'muted small', text: 'The chance of winning before and after every play, from the run model below. Point at the line to see the play; tap it to jump the video there.' }));
@@ -737,7 +741,7 @@ function whoMoved(game) {
   const ps = gamePlayers(game.plays);
   const teams = gameTeams(game.plays);
   const opt = (v, n = 1) => (v === null ? '' : sgn(v, n));
-  return h('section', { id: 'game-players' }, h('h2', { text: 'Who moved the game' }),
+  return h('section', { id: 'game-players' }, h('h2', {}, 'Who moved the game ', helpLink('help-wp', 'the credit for each play')),
     h('p', { class: 'muted small', text: 'Win probability added in percentage points, signed so that good for the player is positive, with the net in runs (RE24) too. A plate appearance is shared by hitter and pitcher as if any error had not happened, and a dropped third strike counts as a strikeout. The error, passed ball or wild pitch is charged to whoever made it. Steals, caught stealing and pickoffs go to the runner, and on defense half to the pitcher and half to the catcher (or the fielder who made the pickoff).' }),
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...['Player', 'Team', 'Roles', 'PA', 'Avg leverage', 'Hitting', 'Running', 'Pitching', 'Fielding', 'Errors', 'Net WPA', 'Net runs'].map((t) => h('th', { text: t })))),
@@ -775,6 +779,36 @@ function modelDetails() {
         h('td', { text: String(r.count) }), h('td', { text: String(r.chances) }), h('td', { class: 'left', text: r.per }),
         h('td', { text: p1(r.observed) }), h('td', { text: p1(r.prior) }), h('td', { text: p1(r.rate) })))))),
     h('p', { class: 'muted small', text: `Outcomes: ${OUTCOMES.map((o) => `${short[o.outcome]} = ${o.label}`).join('; ')}; ${RUNNING.map((o) => `${short[o.outcome]} = ${o.label}`).join('; ')}.` }));
+}
+
+// ---------- how the numbers work (help.js) ----------
+
+// Opens the explanations, at one section (an id in help.js) or the top.
+function openHelp(section) {
+  go({ tab: 'help' }, !section);
+  if (section) requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: 'start' }));
+}
+
+// A small ? next to a heading, to the explanation of what's under it.
+const helpLink = (section, what) => h('button', { class: 'help-link', title: `How ${what} works`, 'aria-label': `How ${what} works`,
+  onclick: () => openHelp(section), text: '?' });
+
+function renderHelp(main) {
+  const sections = helpSections({ priorChances: PRIOR_CHANCES, innings: INNINGS });
+  main.append(h('section', { class: 'help' },
+    h('h1', { text: 'How the numbers work' }),
+    h('p', { class: 'muted', text: 'What every number on the dashboard means and how it is worked out. Batting average, OBP and slugging are as usual.' }),
+    h('nav', { class: 'help-toc', 'aria-label': 'Sections' }, ...sections.map((sec) => h('button', { class: 'chip',
+      onclick: () => document.getElementById(sec.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), text: sec.title }))),
+    ...sections.map((sec) => h('section', { id: sec.id, class: 'help-sec' }, h('h2', { text: sec.title }),
+      ...sec.blocks.map((b) => {
+        if (b.p) return h('p', { text: b.p });
+        if (b.h) return h('h3', { text: b.h });
+        if (b.example) return h('p', { class: 'help-ex' }, h('strong', { text: 'Example. ' }), b.example);
+        if (b.key === 'pitches') return pitchKey(true);
+        if (b.dl) return h('dl', {}, ...b.dl.flatMap(([term, text]) => [h('dt', { text: term }), h('dd', { text })]));
+        return null;
+      })))));
 }
 
 // ---------- leaderboards ----------
@@ -848,9 +882,9 @@ function pitchTiles(pitches) {
     })));
 }
 
-function pitchKey() {
+function pitchKey(visible = false) {
   const k = (cls, letter, label) => h('span', { class: 'key-i' }, h('span', { class: `tile ${cls}`, text: letter }), label);
-  return h('div', { class: 'key', 'aria-hidden': 'true' },
+  return h('div', { class: 'key', 'aria-hidden': visible ? null : 'true' },
     k('t-x ball', 'B', 'ball'), k('t-x', 'C', 'called'), k('t-x', 'S', 'swing & miss'), k('t-x', 'F', 'foul'), k('t-x', 'X', 'in play'),
     k('t-FB', '', 'fastball'), k('t-CB', '', 'curveball'), k('t-x chase', '', 'chase'));
 }
@@ -1374,7 +1408,7 @@ function compareSection(role, roster, teamLine, person, adj, team) {
   later(() => drawCompare(chart, m, rows, on ? teamA?.adj ?? null : m.get(teamLine), person, role, on));
   const toggle = h('label', { class: `adj-toggle${can ? '' : ' off'}` },
     h('input', { type: 'checkbox', checked: on, disabled: !can, onchange: (e) => { ui.adjust = e.target.checked; savePrefs(); render(); } }),
-    ' Adjust for opponents', can ? null : h('span', { class: 'muted', text: ` (not for ${m.label})` }));
+    ' Adjust for opponents', can ? null : h('span', { class: 'muted', text: ` (not for ${m.label})` }), helpLink('help-adjusted', 'the adjustment'));
   return h('section', { id: role === 'batter' ? 'hit-compare' : 'pit-compare' },
     h('h2', { text: `Compare ${role === 'batter' ? 'hitters' : 'pitchers'}` }), chips, toggle,
     h('p', { class: 'muted small', text: on
@@ -1504,7 +1538,7 @@ function adjustedTable(role, roster, person, adj, team) {
   }
   const lineOf = (p) => Object.fromEntries(ms.map((m) => [m.id, adjOf(adj, role, m, p, team)]));
   const league = ms.map((m) => `${m.label} ${fmtMetric(m, adj[m.id].league)}`).join(' · ');
-  return h('section', { id: batter ? 'hit-adjusted' : 'pit-adjusted' }, h('h2', { text: 'Against average opponents' }),
+  return h('section', { id: batter ? 'hit-adjusted' : 'pit-adjusted' }, h('h2', {}, 'Against average opponents ', helpLink('help-adjusted', 'the adjustment')),
     h('p', { class: 'muted small', text: `Each rate as it would be against an average ${batter ? 'pitcher and defense' : 'lineup'}, from every game in the sheet fitted together, so the ${batter ? 'pitchers' : 'hitters'} faced are judged by what they did against everyone else. A player with few chances is pulled toward the team. "opp." is how much the opponents faced pushed the rate, in points against the league: for a ${batter ? "hitter's K %, +3 means pitchers who strike out 3 points more than average" : "pitcher's K %, +3 means lineups that strike out 3 points more than average"}. The more teams' games are in the sheet, the more this can be trusted.` }),
     h('p', { class: 'muted small', text: `League: ${league}.` }),
     sortTable({
