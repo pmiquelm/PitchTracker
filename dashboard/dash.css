@@ -107,6 +107,24 @@ h2 { font-size: 1.05rem; margin: 22px 0 8px; }
 .tools select { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .25); color: inherit; padding: 5px 8px; }
 .tools select option { color: var(--text); background: var(--surface); }
 button.icon { background: transparent; color: inherit; border-color: rgba(255, 255, 255, .3); padding: 5px 10px; }
+button.icon.help { width: 30px; height: 30px; padding: 0; border-radius: 50%; font-weight: 700; line-height: 1; }
+button.icon.help.on { background: rgba(255, 255, 255, .9); color: var(--accent); border-color: transparent; }
+.help-link { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; margin-left: 4px; vertical-align: 2px;
+  border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; color: var(--muted); background: transparent; border: 1px solid var(--line); }
+.help-link:hover { color: var(--accent); border-color: var(--accent); }
+
+/* ---- how the numbers work ---- */
+.help { max-width: 760px; }
+.help > p { margin-top: 0; }
+.help-toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.help-sec { scroll-margin-top: calc(var(--head-h, 60px) + 12px); margin-top: 26px; padding-top: 6px; border-top: 1px solid var(--line); }
+.help-sec h2 { margin-top: 6px; }
+.help-sec p { line-height: 1.55; }
+.help-sec dl { margin: 6px 0 12px; }
+.help-sec dt { font-weight: 700; margin-top: 10px; }
+.help-sec dd { margin: 2px 0 0; line-height: 1.5; color: var(--text); }
+.help-ex { padding: 10px 12px; background: var(--accent-soft); border-radius: var(--radius); }
+.help .key { margin: 8px 0; }
 @media (max-width: 720px) {
   .bar { grid-template-columns: 1fr auto; grid-template-areas: "brand tools" "tabs tabs"; }
   .tabs button { padding: 6px 8px; }
