@@ -2,9 +2,144 @@
 // the header. Plain data (no DOM): dash.js renders it. Blocks: { p } a paragraph, { dl: [[term,
 // text], ...] } definitions, { h } a subheading, { key: 'pitches' } the pitch tile key, { example }
 // a worked example. Keep it in step with the code it describes (model.js, winprob.js, adjust.js,
-// leaders.js); the few numbers that can drift are passed in.
+// leaders.js); the few numbers that can drift are passed in. { table: { head, rows } } is a small
+// table of text, and { model: 're' | 'rates' } the run model's full tables, drawn by dash.js.
 
-export function helpSections({ priorChances, innings }) {
+// Worked examples from the fitted run model (winprob.js model(): we, re, swing) and the average
+// swing of a plate appearance (leverage 1). Every number on the page is this league's. Situations
+// are from the home team's side; d is home runs minus away runs; bases are bits (1st 1, 2nd 2, 3rd 4).
+export function wpExamples(fit, avgSwing) {
+  if (!fit) return null;
+  const pc = (v) => `${Math.round(100 * v)}%`;
+  const pts = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(100 * v).toFixed(1)}`;
+  const runs = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
+  const runsS = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(2)}`;
+  const we = (i, top, b, o, d) => fit.we(i, top, b, o, d);
+  const li = (i, top, b, o, d) => (avgSwing ? (fit.swing(i, top, b, o, d) / avgSwing).toFixed(1) : '–');
+  const re = (b, o) => fit.re[b * 3 + o];
+
+  const chances = [
+    ['First pitch of the game, 0–0', we(1, true, 0, 0, 0)],
+    ['Tied 2–2, start of the 4th', we(4, true, 0, 0, 0)],
+    ['Home team down 0–5 after two innings', we(3, true, 0, 0, -5)],
+    ['Home team up 3–2, start of the top of the 7th', we(7, true, 0, 0, 1)],
+    ['Home team up 5–2, start of the top of the 7th', we(7, true, 0, 0, 3)],
+    ['Tied, bottom of the 7th, nobody on, no outs', we(7, false, 0, 0, 0)],
+    ['Tied, bottom of the 7th, runner on 3rd, one out', we(7, false, 4, 1, 0)],
+    ['Home team down 3–4, bottom of the 7th, bases loaded, two outs', we(7, false, 7, 2, -1)],
+  ].map(([s, v]) => [s, pc(v)]);
+
+  const reRows = [
+    ['Nobody on, no outs', re(0, 0)], ['Nobody on, two outs', re(0, 2)], ['Runner on 1st, no outs', re(1, 0)],
+    ['Runner on 2nd, no outs', re(2, 0)], ['Runner on 3rd, one out', re(4, 1)], ['Bases loaded, no outs', re(7, 0)], ['Bases loaded, two outs', re(7, 2)],
+  ].map(([s, v]) => [s, runs(v)]);
+
+  // A two-run homer to take the lead late, against the same swing early and in a blowout.
+  const hrLateB = we(6, false, 1, 1, -1);
+  const hrLateA = we(6, false, 0, 1, 1);
+  const hrEarlyB = we(1, false, 0, 0, 0);
+  const hrEarlyA = we(1, false, 0, 0, 1);
+  const hrBlowB = we(5, false, 0, 0, 7);
+  const hrBlowA = we(5, false, 0, 0, 8);
+  const wpa = {
+    lateBefore: pc(hrLateB), lateAfter: pc(hrLateA), late: pts(hrLateA - hrLateB),
+    earlyBefore: pc(hrEarlyB), earlyAfter: pc(hrEarlyA), early: pts(hrEarlyA - hrEarlyB), blow: pts(hrBlowA - hrBlowB),
+  };
+
+  const leverage = [
+    ['First pitch of the game', li(1, true, 0, 0, 0)],
+    ['Tied, bottom of the 4th, runner on 2nd, one out', li(4, false, 2, 1, 0)],
+    ['Home team up 3–2, top of the 7th, runners on 1st and 2nd, two outs', li(7, true, 3, 2, 1)],
+    ['Tied, bottom of the 7th, runners on 2nd and 3rd, two outs', li(7, false, 6, 2, 0)],
+    ['Home team up 9–1, top of the 6th, nobody on', li(6, true, 0, 0, 8)],
+  ];
+
+  // RE24: a single that puts runners on 1st and 2nd, and a strikeout with the bases loaded.
+  const re24 = {
+    single: runsS(re(3, 0) - re(1, 0)), from1: runs(re(1, 0)), to12: runs(re(3, 0)),
+    k: runsS(re(7, 1) - re(7, 0)), loaded0: runs(re(7, 0)), loaded1: runs(re(7, 1)),
+  };
+
+  // An error: tied in the bottom of the 5th, runner on 2nd, two outs, a grounder that should end
+  // the inning is booted; the run scores and the batter is on 1st.
+  const eB = we(5, false, 2, 2, 0);
+  const eA = we(5, false, 1, 2, 1);
+  const eClean = we(5, false, 2, 3, 0);
+  const error = { before: pc(eB), after: pc(eA), clean: pc(eClean), wpa: pts(eA - eB), wpaClean: pts(eClean - eB), charged: pts(eA - eClean) };
+
+  return { chances, reRows, wpa, leverage, re24, error };
+}
+
+function wpSection(innings, ex) {
+  const blocks = [
+    { p: 'For every play in a scoresheet game, the dashboard works out each team\'s chance of winning before and after it. The chart on a game\'s page follows our team (or the home team when we didn\'t play): point at the line to see each play, tap it to jump the video there. Every play is then valued by how much it moved the chance. Games recorded only in the app have no win probability: it needs every plate appearance of both teams.' },
+    { h: 'How the chance is worked out' },
+    { p: 'From any moment of the game (inning, top or bottom, outs, runners on base, score) the model goes through every way the rest of the game could go, weighs each by how likely it is, and adds up how often each side wins. It isn\'t a simulation with random dice, so the same situation always gives the same number. It plays a half-inning one event at a time: a plate appearance (out, walk or hit by pitch, single, double, triple, home run) or, with runners on, a wild pitch, passed ball or balk, a steal, or a runner caught stealing or picked off.' },
+    { p: `How likely each event is comes from this league's own games (the rates are at the bottom of this section). While there are few games, each rate is blended with a typical rate worth 50 plate appearances (or 50 chances), so a handful of games can't swing the model. It follows the league's rules: ${innings} innings, the run rule (20 runs after 3 innings, 15 after 4, 10 after 5 and 6), and extra innings starting with runners on 1st and 2nd. Runners move simply: on a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd. Some outs with a runner on 1st and fewer than two outs become double plays.` },
+    { p: 'The model treats every hitter and pitcher as league average. It knows the game situation, not who is batting, so a strong hitter coming up doesn\'t raise their team\'s chance until they do something. It doesn\'t know about home field either: both teams are the same to it.' },
+  ];
+  if (ex) {
+    blocks.push(
+      { h: 'Some chances of winning' },
+      { p: 'The home team\'s chance in a few situations, from this league\'s model as it stands:' },
+      { table: { head: ['Situation', 'Home team wins'], rows: ex.chances } },
+      { p: 'A lead is worth more the later it is, and runners on base matter most late in a close game: a runner on 3rd with one out in a tied bottom of the 7th is a long way from nobody on.' },
+    );
+  }
+  blocks.push(
+    { h: 'Run expectancy' },
+    { p: 'The runs a team can expect from a base and out state until the end of the half-inning. It is the building block of the model: the chance of winning is the runs each side can still expect, played against the score and the innings left.' },
+  );
+  if (ex) blocks.push({ table: { head: ['Bases and outs', 'Runs to come'], rows: ex.reRows } });
+  blocks.push(
+    { p: 'The full table, the model\'s figure next to what actually followed in this league\'s games ("observed", noisy until many more games are in; faded where seen fewer than 5 times):' },
+    { model: 're' },
+    { h: 'WPA: win probability added' },
+    { p: 'How many percentage points a play moved the batting team\'s chance of winning. The fielding side gets the same with the sign flipped. It is the main number in "Biggest plays" (the eight plays with the largest WPA either way) and "Who moved the game".' },
+  );
+  if (ex) {
+    blocks.push({ example: `Bottom of the 6th, the home team down 3–4 with a runner on 1st and one out: they win ${ex.wpa.lateBefore} of the time. A two-run homer makes it 5–4 with one out and nobody on: ${ex.wpa.lateAfter}. The homer is worth ${ex.wpa.late} to the hitter, and the same with the sign flipped to the pitcher. A solo homer in the bottom of the 1st at 0–0 (${ex.wpa.earlyBefore} to ${ex.wpa.earlyAfter}) is worth ${ex.wpa.early}; one with an 8–1 lead in the 5th, ${ex.wpa.blow}.` });
+  }
+  blocks.push(
+    { h: 'Leverage' },
+    { p: 'How tense a moment is: how much the chance of winning is expected to move on the next play, compared with an average plate appearance. 1 is average, 2 twice as much at stake, 0.3 a quiet moment. "Avg leverage" in "Who moved the game" is the average over a player\'s plate appearances: a high one means they were up (or pitching) when it mattered.' },
+  );
+  if (ex) blocks.push({ table: { head: ['Situation', 'Leverage'], rows: ex.leverage } });
+  blocks.push(
+    { h: 'RE24: value in runs' },
+    { p: 'A play\'s value in runs instead of win chance: run expectancy after, minus before, plus any runs that scored. Unlike WPA it ignores the score and the inning, so a 3-run homer counts the same in a blowout as in a tie game. It is the fairer measure of how good a play was; WPA is the measure of how much it mattered. "Net runs" in "Who moved the game" adds it up per player.' },
+  );
+  if (ex) {
+    blocks.push({ example: `A single with a runner on 1st and no outs moves it from ${ex.re24.from1} runs to come to ${ex.re24.to12} (runners on 1st and 2nd): RE24 ${ex.re24.single}. A strikeout with the bases loaded and no outs takes it from ${ex.re24.loaded0} to ${ex.re24.loaded1}: ${ex.re24.k}.` });
+  }
+  blocks.push(
+    { h: 'Errors' },
+    { p: 'A play with an error is valued twice: as it happened, and as if the fielder had made it. The hitter and pitcher share the "made it" version; the difference is charged to the fielder who erred. A dropped third strike counts as a strikeout for both, and the passed ball or wild pitch on it goes to the catcher or pitcher. "Error by" in "Biggest plays" names the fielder.' },
+  );
+  if (ex) {
+    blocks.push({ example: `Tied in the bottom of the 5th, runner on 2nd, two outs: the home team wins ${ex.error.before} of the time. A routine grounder is booted, the run scores and the batter is safe: ${ex.error.after}, a swing of ${ex.error.wpa}. Fielded cleanly it would have ended the inning at ${ex.error.clean} (${ex.error.wpaClean}), so the hitter gets ${ex.error.wpaClean} (the out they made), the pitcher the opposite, and the fielder is charged the other ${ex.error.charged}.` });
+  }
+  blocks.push(
+    { h: 'Who moved the game' },
+    { p: 'The table on each game\'s page gives every player\'s share of the game\'s value, in percentage points of win probability, signed so that good for the player is positive, with the net in runs (RE24) too.' },
+    { dl: [
+      ['Hitting and pitching', 'A plate appearance\'s value (as if any error had not happened) goes to the hitter, and the same with the sign flipped to the pitcher.'],
+      ['Running', 'Steals, caught stealing and pickoffs go to the runner. On defense half goes to the pitcher and half to the catcher (or the fielder who made the pickoff).'],
+      ['Fielding', 'Errors go to the fielder who made them, passed balls to the catcher. Wild pitches and balks count as pitching.'],
+      ['Errors', 'How many errors the player made in the game.'],
+      ['Net WPA, net runs', 'The sum over all of a player\'s roles, so a pitcher who also hit has both in one number.'],
+    ] },
+    { h: 'Team totals' },
+    { p: 'Every play\'s value split by who it went to. While a team bats: its hitters, its runners, and what the other team gave away (errors, passed balls, wild pitches, balks), adding up to its batting. While it fields: its pitchers and its fielders, adding up to its fielding, which equals the other team\'s batting with the sign flipped. Each also in runs (RE24).' },
+    { h: 'The model\'s rates' },
+    { p: 'How often each event happened in this league\'s games ("observed"), the typical rate it is blended with, and the rate the model uses. The steal and base-running rates count only the plays where they could happen.' },
+    { model: 'rates' },
+  );
+  return { id: 'help-wp', title: 'Win probability', blocks };
+}
+
+export function helpSections({ priorChances, innings, fit = null, avgSwing = null }) {
+  const wp = wpExamples(fit, avgSwing);
   return [
     {
       id: 'help-data',
@@ -75,32 +210,7 @@ export function helpSections({ priorChances, innings }) {
         ] },
       ],
     },
-    {
-      id: 'help-wp',
-      title: 'Win probability',
-      blocks: [
-        { p: 'For every play in a scoresheet game, the dashboard works out each team\'s chance of winning before and after it. The chart on a game\'s page follows our team (or the home team when we didn\'t play), and every play is valued by how much it moved that chance.' },
-        { h: 'How the chance is worked out' },
-        { p: 'From any moment of the game (inning, top or bottom, outs, runners on base, score) the model plays out the rest of the game over every way it could go, and adds up how often each side wins. It plays a half-inning one event at a time: a plate appearance (out, walk or hit by pitch, single, double, triple, home run) or, with runners on, a wild pitch, passed ball or balk, a steal, or a runner caught stealing or picked off.' },
-        { p: `How likely each event is comes from this league's own games. While there are few, each rate is blended with a typical rate worth 50 plate appearances (or 50 chances), so a handful of games can't swing the model. It follows the league's rules: ${innings} innings, the run rule (20 runs after 3 innings, 15 after 4, 10 after 5 and 6), and extra innings starting with runners on 1st and 2nd. Runners move simply: on a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd. Some outs with a runner on 1st and fewer than two outs become double plays.` },
-        { p: 'The model treats every hitter and pitcher as league average. It knows the game situation, not who is batting, so a strong hitter coming up doesn\'t raise their team\'s chance until they do something.' },
-        { h: 'The numbers it gives' },
-        { dl: [
-          ['WPA (win probability added)', 'How many percentage points a play moved the batting team\'s chance of winning. A home run that takes a team from 40% to 65% is +25. The fielding side gets the same with the sign flipped.'],
-          ['Leverage', 'How much the chance of winning could move on this play, compared with an average plate appearance: 1 is average, 2 twice as tense, 0.3 a quiet moment (a big lead late on). It is the expected size of the swing on the next play, divided by its average over every plate appearance.'],
-          ['Run expectancy', 'The runs a team can expect from a base and out state to the end of the half-inning (bases loaded with no outs is worth far more than nobody on with two outs). The table under each game shows the model\'s figures next to what actually followed in the league\'s games.'],
-          ['RE24 (net runs)', 'A play\'s value in runs instead of win chance: run expectancy after, minus before, plus runs scored. Unlike WPA it ignores the score and inning, so a 3-run homer counts the same in a blowout as in a tie game.'],
-        ] },
-        { h: 'Errors and who gets the credit' },
-        { p: 'A play with an error is valued twice: as it happened, and as if the fielder had made it. The hitter and pitcher share the "made it" version; the difference is charged to the fielder who erred. A dropped third strike counts as a strikeout for both, and the passed ball or wild pitch on it goes to the catcher or pitcher.' },
-        { dl: [
-          ['Hitting and pitching', 'A plate appearance\'s value goes to the hitter, and the same with the sign flipped to the pitcher.'],
-          ['Running', 'Steals, caught stealing and pickoffs go to the runner. On defense half goes to the pitcher and half to the catcher (or the fielder who made the pickoff).'],
-          ['Fielding', 'Errors, passed balls and the like go to whoever made them. In the team totals they show as "given away" by the fielding team.'],
-          ['Net WPA, net runs', 'The sum over all of a player\'s roles in the game, signed so that good for the player is positive.'],
-        ] },
-      ],
-    },
+    wpSection(innings, wp),
     {
       id: 'help-adjusted',
       title: 'Adjusted for opponents',

@@ -407,7 +407,7 @@ function render() {
 function redraw() {
   for (const fn of drawQueue) fn();
   document.querySelectorAll('main table.stats, main table.lb-t').forEach(sortable);
-  document.querySelectorAll('.scroll > table.stats').forEach(freezeNames);
+  document.querySelectorAll('.scroll > table.stats:not(.help-t)').forEach(freezeNames);
 }
 
 // ---------- any table: sort on a click on its heading ----------
@@ -619,7 +619,7 @@ function renderGames(main) {
   const valued = game.plays.some((p) => p.wp);
   main.append(h('div', { class: 'game-grid' }, head, video, valued ? wpSection(game) : null,
     h('section', { class: 'game-right' }, h('h2', { text: 'Every play' }), pitchKey(), list), boxScore(game)));
-  if (valued) main.append(bigPlays(game), whoMoved(game), modelDetails());
+  if (valued) main.append(bigPlays(game), whoMoved(game));
   main.append(h('p', { class: 'scoresheet-link small' }, game.scoresheet
     ? h('a', { href: game.scoresheet, target: '_blank', rel: 'noopener noreferrer', text: 'Official scoresheet (PDF) ↗' })
     : h('span', { class: 'muted', text: 'No scoresheet linked for this game.' })));
@@ -656,7 +656,7 @@ function wpSection(game) {
     h('h2', {}, `Win probability${team ? `: ${team}` : ''} `, helpLink('help-wp', 'win probability')),
     lede,
     h('div', { class: 'chart', id: 'wp-chart' }),
-    h('p', { class: 'muted small', text: 'The chance of winning before and after every play, from the run model below. Point at the line to see the play; tap it to jump the video there.' }));
+    h('p', { class: 'muted small', text: 'Point at the line to see a play; tap it to jump the video there.' }));
 }
 
 function drawWpChart() {
@@ -725,8 +725,8 @@ function wpaCell(v) {
 
 function bigPlays(game) {
   const rows = game.plays.filter((p) => p.wp).sort((a, b) => Math.abs(b.wp.wpa) - Math.abs(a.wp.wpa)).slice(0, 8);
-  return h('section', { id: 'big-plays' }, h('h2', { text: 'Biggest plays' }),
-    h('p', { class: 'muted small', text: 'The eight plays that moved the chance of winning the most. WPA is win probability added for the batting team, in percentage points. Leverage 1 is an average plate appearance; 2 is twice as tense.' }),
+  return h('section', { id: 'big-plays' }, h('h2', {}, 'Biggest plays ', helpLink('help-wp', 'WPA and leverage')),
+    h('p', { class: 'muted small', text: 'The eight plays that moved the chance of winning the most.' }),
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...['Play', 'Inning', 'Batter', 'Score before', 'Pitches', 'Leverage', 'WPA', 'Error by'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...rows.map((p) => h('tr', {},
@@ -742,7 +742,6 @@ function whoMoved(game) {
   const teams = gameTeams(game.plays);
   const opt = (v, n = 1) => (v === null ? '' : sgn(v, n));
   return h('section', { id: 'game-players' }, h('h2', {}, 'Who moved the game ', helpLink('help-wp', 'the credit for each play')),
-    h('p', { class: 'muted small', text: 'Win probability added in percentage points, signed so that good for the player is positive, with the net in runs (RE24) too. A plate appearance is shared by hitter and pitcher as if any error had not happened, and a dropped third strike counts as a strikeout. The error, passed ball or wild pitch is charged to whoever made it. Steals, caught stealing and pickoffs go to the runner, and on defense half to the pitcher and half to the catcher (or the fielder who made the pickoff).' }),
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...['Player', 'Team', 'Roles', 'PA', 'Avg leverage', 'Hitting', 'Running', 'Pitching', 'Fielding', 'Errors', 'Net WPA', 'Net runs'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...ps.map((r) => h('tr', {},
@@ -750,8 +749,7 @@ function whoMoved(game) {
         h('td', { text: r.pa ?? '' }), h('td', { text: r.avgLi === null ? '' : r.avgLi.toFixed(1) }),
         h('td', { text: opt(r.hit) }), h('td', { text: opt(r.run) }), h('td', { text: opt(r.pit) }), h('td', { text: opt(r.fld) }),
         h('td', { text: r.e ?? '' }), wpaCell(r.wpa), h('td', { text: sgn(r.re24, 2) })))))),
-    h('h3', { id: 'team-totals', text: 'Team totals' }),
-    h('p', { class: 'muted small', text: "Every play's value, in percentage points of win probability, split by who it went to. Batting adds up to hitters, runners and what the other team gave away; fielding to pitchers and fielders, and equals the other team's batting with the sign flipped." }),
+    h('h3', { id: 'team-totals' }, 'Team totals ', helpLink('help-wp', 'team totals')),
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...['Team', 'Hitters', 'Runners', 'Given away', 'Batting', 'Batting, runs', 'Pitchers', 'Fielders', 'Fielding', 'Fielding, runs'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...teams.map((r) => h('tr', {},
@@ -759,26 +757,26 @@ function whoMoved(game) {
         ...[r.pit, r.fielders, r.fld].map((v) => h('td', { text: sgn(v) })), h('td', { text: sgn(r.fldRuns, 2) })))))));
 }
 
-function modelDetails() {
-  const { rates, re } = model.runModel;
-  const short = { out: 'Out', walk: 'BB/HBP', single: '1B', double: '2B', triple: '3B', hr: 'HR', dp: 'DP', adv: 'WP/PB/BK', steal: 'SB', caught: 'CS/PO' };
-  const p1 = (v) => (v === null ? '–' : `${(100 * v).toFixed(1)}%`);
+// The run model's full tables, for the "How the numbers work" page.
+const RATE_SHORT = { out: 'Out', walk: 'BB/HBP', single: '1B', double: '2B', triple: '3B', hr: 'HR', dp: 'DP', adv: 'WP/PB/BK', steal: 'SB', caught: 'CS/PO' };
+
+function reModelTable() {
   const d2 = (v) => (v === null ? '–' : v.toFixed(2));
-  return h('details', { class: 'model', id: 'run-model' }, h('summary', { text: 'How the win probability is worked out' }),
-    h('p', { class: 'small', text: 'The model plays out a half-inning one event at a time: a plate appearance, or with runners on, a wild pitch, passed ball or balk (every runner moves up), a steal, or a runner caught stealing or picked off. On a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd. Some outs with a runner on 1st and fewer than two outs are double plays. Games are 7 innings, with the run rule (20 after 3, 15 after 4, 10 after 5 and 6) and extra innings starting with runners on 1st and 2nd. The rates come from this league\'s games, blended with typical rates worth 50 plate appearances (or 50 chances) so a small sample doesn\'t swing the model.' }),
-    h('h3', { text: 'Run expectancy' }),
-    h('p', { class: 'muted small', text: 'Runs expected from each base and out state to the end of the half-inning. Observed is what actually followed in the play-by-play, which stays noisy until many more games are in.' }),
+  return h('div', { class: 'scroll' }, h('table', { class: 'stats' },
+    h('thead', {}, h('tr', {}, ...['Bases', '0 outs', '1 out', '2 outs', 'Observed, 0 outs', 'Times', 'Observed, 1 out', 'Times', 'Observed, 2 outs', 'Times'].map((x) => h('th', { text: x })))),
+    h('tbody', {}, ...model.runModel.re.map((r) => h('tr', {}, h('th', { class: 'mono', text: r.bases }), ...r.re.map((v) => h('td', { text: d2(v) })),
+      ...[0, 1, 2].flatMap((o) => [h('td', { class: r.n[o] < 5 ? 'faint' : '', text: d2(r.obs[o]) }), h('td', { class: r.n[o] < 5 ? 'faint' : '', text: String(r.n[o]) })]))))));
+}
+
+function ratesModelTable() {
+  const p1 = (v) => (v === null ? '–' : `${(100 * v).toFixed(1)}%`);
+  return h('div', {},
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
-      h('thead', {}, h('tr', {}, ...['Bases', '0 outs', '1 out', '2 outs', 'Observed, 0 outs', 'Times', 'Observed, 1 out', 'Times', 'Observed, 2 outs', 'Times'].map((t) => h('th', { text: t })))),
-      h('tbody', {}, ...re.map((r) => h('tr', {}, h('th', { class: 'mono', text: r.bases }), ...r.re.map((v) => h('td', { text: d2(v) })),
-        ...[0, 1, 2].flatMap((o) => [h('td', { class: r.n[o] < 5 ? 'faint' : '', text: d2(r.obs[o]) }), h('td', { class: r.n[o] < 5 ? 'faint' : '', text: String(r.n[o]) })])))))),
-    h('h3', { text: 'Outcome and base-running rates' }),
-    h('div', { class: 'scroll' }, h('table', { class: 'stats' },
-      h('thead', {}, h('tr', {}, ...['Outcome', 'Times', 'Out of', 'Counted over', 'Observed', 'Typical', 'Used by the model'].map((t) => h('th', { text: t })))),
-      h('tbody', {}, ...rates.map((r) => h('tr', {}, h('th', { title: r.label, text: short[r.outcome] || r.outcome }),
+      h('thead', {}, h('tr', {}, ...['Event', 'Times', 'Out of', 'Counted over', 'Observed', 'Typical', 'Used by the model'].map((x) => h('th', { text: x })))),
+      h('tbody', {}, ...model.runModel.rates.map((r) => h('tr', {}, h('th', { title: r.label, text: RATE_SHORT[r.outcome] || r.outcome }),
         h('td', { text: String(r.count) }), h('td', { text: String(r.chances) }), h('td', { class: 'left', text: r.per }),
         h('td', { text: p1(r.observed) }), h('td', { text: p1(r.prior) }), h('td', { text: p1(r.rate) })))))),
-    h('p', { class: 'muted small', text: `Outcomes: ${OUTCOMES.map((o) => `${short[o.outcome]} = ${o.label}`).join('; ')}; ${RUNNING.map((o) => `${short[o.outcome]} = ${o.label}`).join('; ')}.` }));
+    h('p', { class: 'muted small', text: `${[...OUTCOMES, ...RUNNING].map((o) => `${RATE_SHORT[o.outcome]} = ${o.label}`).join('; ')}.` }));
 }
 
 // ---------- how the numbers work (help.js) ----------
@@ -794,7 +792,7 @@ const helpLink = (section, what) => h('button', { class: 'help-link', title: `Ho
   onclick: () => openHelp(section), text: '?' });
 
 function renderHelp(main) {
-  const sections = helpSections({ priorChances: PRIOR_CHANCES, innings: INNINGS });
+  const sections = helpSections({ priorChances: PRIOR_CHANCES, innings: INNINGS, fit: model.runModel.fit, avgSwing: model.runModel.avgSwing });
   main.append(h('section', { class: 'help' },
     h('h1', { text: 'How the numbers work' }),
     h('p', { class: 'muted', text: 'What every number on the dashboard means and how it is worked out. Batting average, OBP and slugging are as usual.' }),
@@ -807,6 +805,11 @@ function renderHelp(main) {
         if (b.example) return h('p', { class: 'help-ex' }, h('strong', { text: 'Example. ' }), b.example);
         if (b.key === 'pitches') return pitchKey(true);
         if (b.dl) return h('dl', {}, ...b.dl.flatMap(([term, text]) => [h('dt', { text: term }), h('dd', { text })]));
+        if (b.table) return h('div', { class: 'scroll' }, h('table', { class: 'stats help-t' },
+          h('thead', {}, h('tr', {}, ...b.table.head.map((x) => h('th', { text: x })))),
+          h('tbody', {}, ...b.table.rows.map((r) => h('tr', {}, h('th', { class: 'wrap', text: r[0] }), ...r.slice(1).map((x) => h('td', { text: x })))))));
+        if (b.model === 're') return reModelTable();
+        if (b.model === 'rates') return ratesModelTable();
         return null;
       })))));
 }

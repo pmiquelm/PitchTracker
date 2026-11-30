@@ -125,6 +125,9 @@ button.icon.help.on { background: rgba(255, 255, 255, .9); color: var(--accent);
 .help-sec dd { margin: 2px 0 0; line-height: 1.5; color: var(--text); }
 .help-ex { padding: 10px 12px; background: var(--accent-soft); border-radius: var(--radius); }
 .help .key { margin: 8px 0; }
+.help .scroll { margin: 8px 0 14px; }
+.help-t { width: auto; }
+.help-t th.wrap { min-width: 0; max-width: 460px; font-weight: 400; }
 @media (max-width: 720px) {
   .bar { grid-template-columns: 1fr auto; grid-template-areas: "brand tools" "tabs tabs"; }
   .tabs button { padding: 6px 8px; }
