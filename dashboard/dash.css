@@ -313,6 +313,12 @@ details.model summary { cursor: pointer; font-weight: 600; }
 /* ---- hitters and pitchers ---- */
 .kpi.thin .kpi-v { opacity: .6; }
 .kpi-t { font-size: .75rem; font-weight: 600; color: var(--muted); margin-top: 2px; }
+.kpi-a { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+.kpi-a strong { color: var(--text); }
+.adj-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 6px; font-size: .85rem; cursor: pointer; }
+.adj-toggle.off { opacity: .6; cursor: default; }
+.chart-box .shift { stroke: var(--accent); stroke-width: 2; opacity: .35; }
+.chart-box .raw-pt { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
 .kpi-t.up { color: var(--pos); }
 .kpi-t.down { color: var(--neg); }
 .trends { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }

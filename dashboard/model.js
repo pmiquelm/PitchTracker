@@ -384,6 +384,11 @@ const RETIRED = ['out', 'strikeout', 'sac'];
 export const CATEGORY = { '1B': 'hit', '2B': 'hit', '3B': 'hit', HR: 'hit', BB: 'walk', HBP: 'hbp', K: 'strikeout', OUT: 'out',
   SF: 'sac', SH: 'sac', ROE: 'error', FC: 'fc', CI: 'interference' };
 
+// A quality at-bat (of a finished plate appearance with pitches): reached base or moved a runner
+// over with a sacrifice, saw 6 or more pitches, or fouled off two or more with two strikes.
+export const isQab = (p) => QAB.includes(CATEGORY[p.outcome]) || p.pitches.length >= 6
+  || p.pitches.filter((q) => q.strikes === 2 && q.result === 'foul').length >= 2;
+
 // A batting line from plays (the batter's, or those a pitcher faced). Only finished plate
 // appearances count for results; their pitches go into the pitch numbers. The plate-appearance
 // rates (quality at-bats, 1-1 strikes, putaways, quick outs) count plate appearances with pitches.
@@ -420,8 +425,7 @@ export function line(plays) {
   s.batters = withPitches.length; // batters faced (or plate appearances) with a pitch, finished or not
   s.perPa = ratio(tracked.reduce((x, p) => x + p.pitches.length, 0), tracked.length);
   const cat = (p) => CATEGORY[p.outcome];
-  s.qab = tracked.filter((p) => QAB.includes(cat(p)) || p.pitches.length >= 6
-    || p.pitches.filter((q) => q.strikes === 2 && q.result === 'foul').length >= 2).length;
+  s.qab = tracked.filter(isQab).length;
   s.qabPct = ratio(s.qab, tracked.length);
   const oneOne = withPitches.map((p) => p.pitches.find((q) => q.balls === 1 && q.strikes === 1)).filter(Boolean);
   s.ooPitches = oneOne.length;
