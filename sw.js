@@ -1,7 +1,7 @@
 // Service worker: makes the app open with no signal.
 // Cache-first with a versioned cache. BUMP `VERSION` WHENEVER ANY APP FILE CHANGES,
 // otherwise installed copies keep running the old files.
-const VERSION = 'v17';
+const VERSION = 'v18';
 const CACHE = `pitchtracker-${VERSION}`;
 const ASSETS = [
   './',
@@ -14,6 +14,7 @@ const ASSETS = [
   './js/backup.js',
   './js/connect.js',
   './js/roster.js',
+  './js/live.js',
   './js/vendor/qrcodegen.js',
   './manifest.webmanifest',
   './icons/icon.svg',

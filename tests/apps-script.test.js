@@ -50,6 +50,7 @@ function load(sheets = {}) {
     insertSheet(n) { const s = new FakeSheet(n); this.sheets.push(s); return s; },
   };
   const props = new Map([['TOKEN', 'tok']]);
+  const cache = new Map();
   let uuids = 0;
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
@@ -57,6 +58,7 @@ function load(sheets = {}) {
     Utilities: { getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00' },
     Logger: { log() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
     ContentService: { createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }), MimeType: { JSON: 'json' } },
   };
   vm.createContext(ctx);
@@ -74,9 +76,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 10);
+  assert.equal(api.doGet().version, 11);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 10, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 11, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -194,7 +196,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 10);
+  assert.equal(res.version, 11);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -418,7 +420,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 10]);
+  assert.deepEqual([a.ok, a.version], [true, 11]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -506,4 +508,26 @@ test('the dashboard gets scoresheet links from the Scoresheets tab, by header na
   api.ss.getSheetByName('Scoresheets').cells = [['game_id', 'notation'], ['g1', 'game: g1']];
   const d = dash(api, key);
   assert.deepEqual([d.ok, d.scoresheets], [true, {}]);
+});
+
+test('live score: written with the token to the cache, read with the viewer key, never the sheet', () => {
+  const api = load();
+  api.setup();
+  const key = post(api, { action: 'viewerKey' }).key;
+  const read = () => api.doPost({ postData: { contents: JSON.stringify({ action: 'liveState', key }) } });
+  assert.deepEqual([read().ok, read().live], [true, null]);
+  const state = { v: 1, gameKey: 'g', sentAt: 2, balls: 1, strikes: 2 };
+  assert.equal(api.doPost({ postData: { contents: JSON.stringify({ action: 'live', token: 'nope', state }) } }).ok, false);
+  assert.equal(post(api, { action: 'live', state }).ok, true);
+  const got = read();
+  assert.deepEqual([got.live.balls, got.live.strikes, typeof got.live.receivedAt, typeof got.now], [1, 2, 'number', 'number']);
+  // An older state of the same game arriving late doesn't replace the newer one
+  post(api, { action: 'live', state: { ...state, sentAt: 1, balls: 0 } });
+  assert.equal(read().live.balls, 1);
+  // The upload token isn't the viewer key, and a bad key reads nothing
+  const bad = api.doPost({ postData: { contents: JSON.stringify({ action: 'liveState', key: 'tok' }) } });
+  assert.deepEqual([bad.ok, bad.live], [false, undefined]);
+  assert.equal(post(api, { action: 'live', state: { big: 'x'.repeat(9000) } }).ok, false);
+  // Nothing was written to the sheet
+  assert.equal(api.ss.getSheetByName('Pitches').cells.length, 1);
 });

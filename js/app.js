@@ -3,8 +3,9 @@ import {
   PITCH_TYPES, ACTIONS, RESULT_LABELS, PA_END_LABELS, PA_RESULTS, OUTCOME_TREE, NEXT_BATTER_REASONS, BP_NEXT_REASONS, isBp,
   gameDate, localDate,
   replay, buildPitchRow, pitchPaRow, outcomePaRow, nextBatterPaRow, activeEvents,
-  battingIndex, fieldingIndex, battingTeam, fieldingTeam, currentBatter, halfLabel, gameTeams,
+  battingIndex, fieldingIndex, battingTeam, fieldingTeam, currentBatter, halfLabel, gameTeams, buildLiveState,
 } from './game.js';
+import { sendLive, endLive, stopLive, getLiveStatus, onLiveStatus } from './live.js';
 import {
   initSync, syncNow, syncSoon, refreshPending, onSyncStatus, getSyncStatus, testConnection, fetchRosters, fetchViewerKey,
 } from './sync.js';
@@ -123,6 +124,7 @@ function openDialog(html, onClick) {
 async function showHome() {
   app.classList.remove('tracker-mode');
   current = null;
+  stopLive(); // the camera keeps showing the last state; it hides it once it's old
   if (updateReady) { location.reload(); return; }
   const games = await db.listGames();
   app.innerHTML = `
@@ -369,6 +371,10 @@ async function showSetup() {
         <label>Game ID<input name="gameId" required value="${today}-" autocapitalize="characters" pattern="\\s*\\d{4}-\\d{2}-\\d{2}.*" title="Start with the date, like ${today}-OPPONENT GAME 1"></label>
         <p class="muted small">Starts with the game's date (YYYY-MM-DD). For a doubleheader add GAME 1 or GAME 2.</p>
         ${connected ? '<div class="roster-status" id="roster-status"></div>' : ''}
+        <label class="check live-toggle"><input type="checkbox" name="live" ${connected ? '' : 'disabled'}>
+          <span>Live score on the stream<br><span class="muted small">${connected
+    ? 'Adds the score and runners to the tracker, and sends the game to BaseballCam’s score graphic after every tap.'
+    : 'Connect a sheet first (Settings): the live score goes through it.'}</span></span></label>
         <div class="teams">
           ${teamForm(0, 'Away team <span class="muted">· bats first</span>')}
           ${teamForm(1, 'Home team')}
@@ -467,7 +473,7 @@ async function showSetup() {
     });
     if (!gameId) { toast('Enter a game ID', 'error'); return; }
     if (!gameDate(gameId)) { toast(`Start the game ID with its date, like ${localDate()}-OPPONENT GAME 1`, 'error'); return; }
-    const game = { key: uuid(), gameId, teams, createdAt: Date.now() };
+    const game = { key: uuid(), gameId, teams, createdAt: Date.now(), ...(f.get('live') ? { live: true } : {}) };
     await db.putGame(game);
     showTracker(game.key);
   };
@@ -602,6 +608,18 @@ async function showTracker(key) {
   tree = { category: null, result: null };
   picking = false;
   renderTracker();
+  pushLive();
+}
+
+// A live game sends its state to the camera's score graphic after every change.
+function pushLive() {
+  if (!current?.game.live || current.state.bp) {
+    // Turned off in this game: tell the camera to take the graphic down, then stop.
+    if (getLiveStatus().active) endLive({ v: 1, gameKey: current.game.key, gameId: current.game.gameId, off: true });
+    return;
+  }
+  const last = activeEvents(current.events).at(-1);
+  sendLive(buildLiveState(current.game, current.state, last?.createdAt || current.game.createdAt));
 }
 
 function nextSeq() {
@@ -637,6 +655,7 @@ async function addEvent(type, data, extra = {}) {
   replaceEvents(changed);
   current.events.push(ev);
   current.state = replay(game, current.events);
+  pushLive();
   return ev;
 }
 
@@ -850,6 +869,7 @@ function renderTracker() {
         <button data-act="outs" data-delta="1" aria-label="One more out" ${pending ? 'disabled' : ''}>+</button>
       </div>
     </div>
+    ${current.game.live && two ? liveBarHTML(state) : ''}
     <main class="tracker ${pending ? 'tree' : ''}">
       ${pending ? treeHTML() : `
       ${padGroup('Pitch', 'pitchType', { FB: 'Fastball', CB: 'Curveball' }, 2)}
@@ -865,6 +885,40 @@ function renderTracker() {
 
   app.onclick = (e) => { queue = queue.then(() => handleTrackerClick(e)).catch((err) => toast(`Error: ${esc(err.message)}`, 'error')); };
 }
+
+// Live games: runs for each team with − / +, and the bases (tap one to put a runner on or
+// take them off). Walks, home runs and the third out move them by themselves.
+function liveBarHTML(state) {
+  const bi = battingIndex(state);
+  const runs = (ti) => `
+    <div class="runs ${ti === bi ? 'batting' : ''}">
+      <span class="tname">${esc(state.teams[ti].name)}</span>
+      <span class="runs-step">
+        <button data-act="run" data-team="${ti}" data-delta="-1" aria-label="One run fewer for ${esc(state.teams[ti].name)}" ${state.score[ti] ? '' : 'disabled'}>−</button>
+        <b aria-label="${esc(state.teams[ti].name)} ${state.score[ti]} runs">${state.score[ti]}</b>
+        <button data-act="run" data-team="${ti}" data-delta="1" aria-label="One more run for ${esc(state.teams[ti].name)}">+</button>
+      </span>
+    </div>`;
+  const base = (i, name) => `<button class="base b${i + 1} ${state.bases[i] ? 'on' : ''}" data-act="base" data-base="${i}"
+    aria-label="${name} base: ${state.bases[i] ? 'runner' : 'empty'}" aria-pressed="${state.bases[i]}"><i></i></button>`;
+  return `
+    <div class="live-bar">
+      ${runs(0)}
+      <div class="diamond">${base(1, 'Second')}${base(2, 'Third')}${base(0, 'First')}
+        <button class="live-dot" data-act="live-status" aria-label="Live score status">${liveDotHTML()}</button></div>
+      ${runs(1)}
+    </div>`;
+}
+
+function liveDotHTML(s = getLiveStatus()) {
+  if (s.ok === false) return '<span class="warn">LIVE ⚠</span>';
+  return `<span class="${s.ok ? 'ok' : ''}">● LIVE</span>`;
+}
+
+onLiveStatus((s) => {
+  const dot = document.querySelector('.live-dot');
+  if (dot) dot.innerHTML = liveDotHTML(s);
+});
 
 // Taps are handled strictly one after another so fast double-taps can't race.
 let queue = Promise.resolve();
@@ -916,6 +970,21 @@ async function handleTrackerClick(e) {
     await addEvent('outs', { delta });
     current.last = { html: `${delta > 0 ? 'Added' : 'Removed'} an out${halfEndNote()}`, paEnd: false };
     renderTracker();
+  } else if (act === 'run') {
+    const team = Number(btn.dataset.team);
+    const delta = Number(btn.dataset.delta);
+    await addEvent('score', { team, delta });
+    current.last = { html: `${delta > 0 ? 'Run for' : 'Took a run from'} ${esc(current.state.teams[team].name)} · ${scoreLine()}`, paEnd: false };
+    renderTracker();
+  } else if (act === 'base') {
+    const base = Number(btn.dataset.base);
+    await addEvent('base', { base });
+    current.last = { html: `${current.state.bases[base] ? 'Runner on' : 'Nobody on'} ${['first', 'second', 'third'][base]}`, paEnd: false };
+    renderTracker();
+  } else if (act === 'live-status') {
+    const ls = getLiveStatus();
+    toast(ls.ok === false ? `Live score not sent: ${esc(ls.error)}. Pitches are safe and upload as usual`
+      : ls.ok ? `Live score sent ${new Date(ls.lastOk).toLocaleTimeString()}` : 'Live score: sending…', ls.ok === false ? 'error' : '');
   } else if (act === 'bp-same') {
     if (current.state.awaitingBatter && current.state.batter) await pickBatter(current.state.batter);
   } else if (act === 'bp-pick') {
@@ -944,6 +1013,10 @@ async function handleTrackerClick(e) {
   } else if (act === 'sync') {
     showSyncDialog();
   }
+}
+
+function scoreLine(state = current.state) {
+  return state.teams.map((t, i) => `${esc(t.name)} ${state.score[i]}`).join(' – ');
 }
 
 function describeHalf(state = current.state) {
@@ -1020,6 +1093,8 @@ function describeEvent(ev) {
     case 'pitcher': return `pitcher change (${esc(ev.data.name)})`;
     case 'inning': case 'half': return 'inning change';
     case 'outs': return 'out change';
+    case 'score': return ev.data.delta > 0 ? 'run' : 'run removed';
+    case 'base': return 'runner change';
     default: return ev.type;
   }
 }
@@ -1044,6 +1119,7 @@ async function undo() {
     current.events = current.events.filter((e) => e !== last);
   }
   current.state = replay(current.game, current.events);
+  pushLive();
   sel = { pitchType: null, zone: null, action: null };
   tree = { category: null, result: null };
   picking = false;
@@ -1235,6 +1311,7 @@ function showMenu() {
       <button data-act="csv">Export pitches (CSV)</button>
       <button data-act="pa-csv">Export plate appearances (CSV)</button>
       <button data-act="sync">Sync now</button>
+      ${current.state.bp || current.state.teams.length < 2 ? '' : `<button data-act="live-toggle">${current.game.live ? 'Turn off live score' : 'Turn on live score (stream graphic)'}</button>`}
       <button data-act="exit">Exit to games list</button>
       <button data-act="close">Close</button>
     </div>`, async (act, btn, dlg) => {
@@ -1250,6 +1327,14 @@ function showMenu() {
       await syncNow();
       const after = getSyncStatus();
       toast(after.pending ? `Not synced: ${esc(after.error || 'still pending')}` : 'All synced', after.pending ? 'error' : '');
+    } else if (act === 'live-toggle') {
+      dlg.close();
+      if (!current.game.live && !settingsCache.url) { toast('Connect a sheet first: the live score goes through it', 'error'); return; }
+      current.game = { ...current.game, live: !current.game.live };
+      await db.putGame(current.game);
+      renderTracker();
+      pushLive();
+      toast(current.game.live ? 'Live score on' : 'Live score off');
     } else if (act === 'exit') {
       if (getSyncStatus().pending && !confirm('Some pitches are not uploaded yet. They stay safe on this device. Exit anyway?')) return;
       dlg.close();

@@ -382,3 +382,36 @@ dialog h2 { margin: 0 0 0.6rem; font-size: 1.2rem; }
 .pitcher-pick button { min-height: 48px; }
 .pitcher-pick button.selected { background: var(--accent); color: #fff; border-color: transparent; }
 .pitcher-pick button.selected b { color: inherit; }
+
+/* ---- live score (games sent to the camera's stream graphic) ---- */
+label.check { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.8rem; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; }
+label.check input { width: 1.4rem; height: 1.4rem; margin: 0.1rem 0 0; flex: none; accent-color: var(--accent); }
+.live-bar {
+  background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.3rem 0.6rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.4rem;
+}
+.runs { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.runs .tname { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--muted);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runs.batting .tname { color: var(--accent); }
+.runs.batting .tname::before { content: '▶ '; }
+.runs-step { display: flex; align-items: center; gap: 0.2rem; }
+.runs-step b { min-width: 2rem; text-align: center; font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.runs-step button { min-width: 40px; min-height: 40px; padding: 0; font-size: 1.3rem; }
+.diamond { position: relative; width: 120px; height: 66px; }
+.diamond .base { position: absolute; width: 40px; height: 40px; min-height: 0; padding: 0; border: none; background: transparent; }
+.diamond .base i { display: block; width: 22px; height: 22px; margin: auto; transform: rotate(45deg);
+  border: 2px solid var(--muted); border-radius: 3px; background: var(--surface); }
+.diamond .base.on i { background: var(--out); border-color: var(--out); }
+.diamond .b2 { left: 40px; top: 0; }
+.diamond .b3 { left: 8px; top: 24px; }
+.diamond .b1 { left: 72px; top: 24px; }
+.diamond .live-dot { position: absolute; left: 0; right: 0; bottom: -4px; margin: auto; width: 56px; min-height: 0; height: 18px;
+  padding: 0; border: none; background: transparent; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); }
+.live-dot .ok { color: #d1372b; }
+.live-dot .warn { color: var(--outcome); }
+@media (max-height: 600px) {
+  .live-bar { padding: 0.15rem 0.6rem; }
+  .runs-step button { min-width: 36px; min-height: 36px; }
+}
