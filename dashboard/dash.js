@@ -335,7 +335,74 @@ function render() {
 
 function redraw() {
   for (const fn of drawQueue) fn();
+  document.querySelectorAll('main table.stats, main table.lb-t').forEach(sortable);
   document.querySelectorAll('.scroll > table.stats').forEach(freezeNames);
+}
+
+// ---------- any table: sort on a click on its heading ----------
+// Tables built by sortTable() sort themselves (and keep their order in ui); every other table
+// sorts in place here. The order a table was in is remembered by its headings for this visit, so
+// it survives moving between games and players. Numbers sort high first, text A to Z; a second
+// click turns it round, a third goes back to the table's own order. A cell's data-sort, where set,
+// is what it sorts by. Blanks go last either way.
+
+const tableSorts = new Map(); // heading texts → { col, dir }
+// The i-th cell of a row, not counting the spacer freezeNames() puts after the names.
+const cellAt = (tr, i) => [...tr.cells].filter((c) => !c.classList.contains('gap'))[i];
+
+function sortValue(cell) {
+  if (!cell) return null;
+  if (cell.dataset.sort !== undefined) { const n = Number(cell.dataset.sort); return Number.isFinite(n) ? n : cell.dataset.sort; }
+  const full = cell.querySelector('.c-full');
+  const link = cell.querySelector('button.link');
+  const t = (full || link || cell).textContent.trim();
+  if (!t || t === '–') return null;
+  const num = t.replace(/^▶\s*/, '').replace('−', '-').replace('±', '').replace(/[%,]/g, '');
+  return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(num) ? Number(num) : t;
+}
+
+function sortable(table) {
+  if (table.dataset.sortable || table.querySelector('th.sort')) return;
+  const body = table.tBodies[0];
+  const headRow = table.tHead?.rows[0];
+  if (!body || !headRow || body.rows.length < 2 || [...body.rows].some((tr) => [...tr.cells].some((c) => c.colSpan > 1))) return;
+  table.dataset.sortable = '1';
+  const original = [...body.rows];
+  const heads = [...headRow.cells];
+  const id = heads.map((th) => th.textContent.trim()).join('|');
+  const apply = (state) => {
+    heads.forEach((th, i) => {
+      const on = state && state.col === i;
+      th.classList.toggle('asc', !!on && state.dir > 0);
+      th.classList.toggle('desc', !!on && state.dir < 0);
+      if (on) th.setAttribute('aria-sort', state.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+    });
+    table.classList.toggle('resorted', !!state);
+    if (!state) { body.append(...original); return; }
+    const keyed = original.map((tr, k) => ({ tr, k, v: sortValue(cellAt(tr, state.col)) }));
+    keyed.sort((a, b) => {
+      if (a.v === null || b.v === null) return (a.v === null) - (b.v === null) || a.k - b.k;
+      const d = typeof a.v === 'number' && typeof b.v === 'number' ? a.v - b.v : String(a.v).localeCompare(String(b.v), undefined, { numeric: true });
+      return state.dir * d || a.k - b.k;
+    });
+    body.append(...keyed.map((x) => x.tr));
+  };
+  heads.forEach((th, i) => {
+    th.classList.add('sort');
+    th.tabIndex = 0;
+    th.setAttribute('role', 'button');
+    th.addEventListener('click', () => {
+      const cur = tableSorts.get(id);
+      // First click: numbers high first, text A to Z. Then the other way, then the table's own order.
+      const first = typeof original.map((tr) => sortValue(cellAt(tr, i))).find((v) => v !== null) === 'number' ? -1 : 1;
+      const next = !cur || cur.col !== i ? { col: i, dir: first } : cur.dir === first ? { col: i, dir: -first } : null;
+      if (next) tableSorts.set(id, next); else tableSorts.delete(id);
+      apply(next);
+    });
+    th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } });
+  });
+  const saved = tableSorts.get(id);
+  if (saved && saved.col < heads.length) apply(saved);
 }
 
 // ---------- wide tables: names that shrink as you scroll ----------
@@ -600,9 +667,9 @@ function bigPlays(game) {
       h('thead', {}, h('tr', {}, ...['Play', 'Inning', 'Batter', 'Score before', 'Pitches', 'Leverage', 'WPA', 'Error by'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...rows.map((p) => h('tr', {},
         h('th', { class: 'wrap', 'data-short': p.code }, p.video !== null ? h('button', { class: 'link', title: 'Play it in the video', onclick: () => seek(p.video, true), text: `▶ ${p.desc}` }) : p.desc),
-        h('td', { text: halfName(p) }), h('td', { class: 'left', text: p.batter }),
+        h('td', { 'data-sort': p.seq, text: halfName(p) }), h('td', { class: 'left', text: p.batter }),
         h('td', { text: p.awayBefore !== null ? `${p.awayBefore}–${p.homeBefore}` : '' }),
-        h('td', {}, pitchTiles(p.pitches)), h('td', { text: (p.wp.li ?? 0).toFixed(1) }), wpaCell(p.wp.wpa),
+        h('td', { 'data-sort': p.pitches.length }, pitchTiles(p.pitches)), h('td', { text: (p.wp.li ?? 0).toFixed(1) }), wpaCell(p.wp.wpa),
         h('td', { class: 'left', text: p.wp.errorFielder })))))));
 }
 
@@ -1293,7 +1360,7 @@ function arsenalTable(role, roster, pitches) {
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...(groups[0].who !== null ? [h('th', { text: 'Pitcher' })] : []), ...head.map((x) => h('th', { text: x })))),
       h('tbody', {}, ...groups.flatMap((g) => g.list.map((r, i) => h('tr', {},
-        ...(g.who !== null ? [h('th', { text: i ? '' : g.who })] : []),
+        ...(g.who !== null ? [h('th', { class: i ? 'repeat' : null, text: g.who })] : []),
         h(g.who !== null ? 'td' : 'th', { class: 'left', text: PITCH_TYPES[r.type] || r.type }),
         ...cells(r).map((v) => h('td', { text: v })))))))));
 }

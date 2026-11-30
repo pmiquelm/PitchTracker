@@ -329,9 +329,12 @@ details.model summary { cursor: pointer; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: .85rem; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.stats th.sort { cursor: pointer; user-select: none; }
-.stats th.sort.asc::after { content: ' ▲'; font-size: .7em; }
-.stats th.sort.desc::after { content: ' ▼'; font-size: .7em; }
+.stats th.sort, .lb-t th.sort { cursor: pointer; user-select: none; }
+.stats th.sort:hover, .lb-t th.sort:hover { color: var(--text); }
+.stats th.sort.asc::after, .lb-t th.sort.asc::after { content: ' ▲'; font-size: .7em; }
+.stats th.sort.desc::after, .lb-t th.sort.desc::after { content: ' ▼'; font-size: .7em; }
+/* A grouped table names its group once, until it is sorted some other way. */
+.stats:not(.resorted) tbody th.repeat, .stats:not(.resorted) tbody th.repeat * { color: transparent; }
 .stats tfoot th, .stats tfoot td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; }
 .count-grid { display: grid; gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 520px; }
 .count { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
