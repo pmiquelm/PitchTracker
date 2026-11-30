@@ -1149,7 +1149,7 @@ function renderPeople(main, plays, role) {
   // Game by game
   const trendMetrics = METRICS[role].filter((m) => m.trend);
   main.append(h('section', { id: batter ? 'hit-trend' : 'pit-trend' }, h('h2', { text: 'Game by game' }),
-    h('p', { class: 'muted small', text: `Each game in date order${person ? `, for ${person.name}; the grey line is the whole team` : ' for the whole team'}. Hollow dots rest on fewer than 5 chances. The dashed line is the rate over all the games.` }),
+    h('p', { class: 'muted small', text: `Each game in date order${person ? `, for ${person.name}; the grey line is the whole team` : ' for the whole team'}. Bigger dots rest on more chances; hollow ones on fewer than 5. The dashed line is the rate over all the games.` }),
     trends(trendMetrics, byGame(subject, model.games), person ? byGame(teamPlays, model.games) : null, s)));
 
   // Within the team
@@ -1266,9 +1266,10 @@ function drawTrend(el, m, rows, teamRows, overall) {
   path(pts, 'line');
   const guide = s('line', { y1: T, y2: H - B, class: 'guide', visibility: 'hidden' });
   svg.append(guide);
+  const maxDen = Math.max(...pts.map((q) => m.den(q.r.line)));
   const dots = pts.map((q) => {
     const den = m.den(q.r.line);
-    const c = s('circle', { cx: x(q.i), cy: y(q.v), r: 4.5, class: den < 5 ? 'pt hollow' : 'pt',
+    const c = s('circle', { cx: x(q.i), cy: y(q.v), r: dotR(den, maxDen, 2.5, 7.5).toFixed(1), class: den < 5 ? 'pt hollow' : 'pt',
       'aria-label': `${q.r.title}: ${fmtMetric(m, q.v)} (${m.num(q.r.line)} of ${den} ${m.noun})` });
     svg.append(c);
     return c;
@@ -1304,6 +1305,10 @@ function drawTrend(el, m, rows, teamRows, overall) {
   el.replaceChildren(svg);
 }
 
+// Dot sizes: a dot's area grows with what it rests on (its sample size), from lo to hi radius
+// for the biggest in the chart.
+const dotR = (den, maxDen, lo, hi) => lo + (hi - lo) * Math.sqrt(Math.max(0, den) / Math.max(1, maxDen));
+
 // The team side by side on one metric: a row per player, the dot their rate (fastball and curveball
 // dots too where it applies), the dashed line the team's.
 function compareSection(role, roster, teamLine, person) {
@@ -1320,7 +1325,7 @@ function compareSection(role, roster, teamLine, person) {
   later(() => drawCompare(chart, m, rows, m.get(teamLine), person, role));
   return h('section', { id: role === 'batter' ? 'hit-compare' : 'pit-compare' },
     h('h2', { text: `Compare ${role === 'batter' ? 'hitters' : 'pitchers'}` }), chips,
-    h('p', { class: 'muted small', text: `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Hollow dots rest on fewer than 5. Tap a name to open that player.` }),
+    h('p', { class: 'muted small', text: `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Bigger dots rest on more; hollow ones on fewer than 5. Tap a name to open that player.` }),
     rows.length ? chart : empty('Nothing to compare yet.'));
 }
 
@@ -1341,6 +1346,8 @@ function drawCompare(el, m, rows, teamV, person, role) {
     svg.append(t);
   }
   if (teamV !== null) svg.append(s('line', { x1: x(teamV), x2: x(teamV), y1: T - 4, y2: H - 4, class: 'ref' }));
+  const maxDen = Math.max(...rows.map((r) => r.den));
+  const maxTypeDen = m.type ? Math.max(1, ...rows.flatMap((r) => ['FB', 'CB'].map((t) => m.type(r.p.line, t)[1] || 0))) : 1;
   rows.forEach((r, i) => {
     const cy = T + i * rowH + rowH / 2;
     const sel = person && r.p.key === person.key;
@@ -1359,12 +1366,12 @@ function drawCompare(el, m, rows, teamV, person, role) {
         const [v, den] = m.type(r.p.line, t);
         if (v === null) continue;
         types.push({ t, v, den });
-        g.append(s('circle', { cx: x(v), cy, r: 4, class: `pt-${t}${den < 5 ? ' hollow' : ''}`,
+        g.append(s('circle', { cx: x(v), cy, r: dotR(den, maxTypeDen, 2, 6).toFixed(1), class: `pt-${t}${den < 5 ? ' hollow' : ''}`,
           'aria-label': `${nm}, ${t === 'FB' ? 'fastballs' : 'curveballs'}: ${fmtMetric(m, v)} (of ${den})` }));
       }
     }
     if (r.v !== null) {
-      g.append(s('circle', { cx: x(r.v), cy, r: 6, class: `pt${r.den < 5 ? ' hollow' : ''}`,
+      g.append(s('circle', { cx: x(r.v), cy, r: dotR(r.den, maxDen, 3, 9).toFixed(1), class: `pt${r.den < 5 ? ' hollow' : ''}`,
         'aria-label': `${nm}: ${fmtMetric(m, r.v)} (${m.num(r.p.line)} of ${r.den} ${m.noun})` }));
     }
     const val = s('text', { x: W - 4, y: cy + 4, 'text-anchor': 'end', class: `val${r.den < 5 ? ' faint' : ''}` });
