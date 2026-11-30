@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 10;
+const VERSION = 11;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -206,6 +206,10 @@ function doPost(e) {
   // the lock: reading never gets in the way of an upload.
   const body = parseBody_(e);
   if (body && body.action === 'dashboard') return dashboard_(body);
+  // The live score for the camera's stream graphic: kept in the script's cache, never in the
+  // sheet, so it's fast and never waits for (or holds up) an upload.
+  if (body && body.action === 'live') return liveWrite_(body);
+  if (body && body.action === 'liveState') return liveRead_(body);
   const lock = LockService.getScriptLock();
   // Wait less than the app's request timeout (30 s) so a busy sheet gets a clear
   // answer, and stay inside try: an uncaught error returns Google's HTML error
@@ -1033,3 +1037,49 @@ loadGames();
 </script>
 <script src="https://www.youtube.com/iframe_api" onerror="apiFailed()"></script>
 </body></html>`;
+
+// ---- Live score (the camera's stream graphic) ----
+// The scorer's phone sends the whole live state after every tap ({action: 'live', token, state});
+// the camera reads the latest one about once a second ({action: 'liveState', key}, the viewer key).
+// It lives only in the script cache (up to 6 hours), not in the sheet: the pitches themselves
+// still arrive through the normal upload. No lock, so it's never held up by an upload.
+
+const LIVE_CACHE_KEY = 'live';
+const LIVE_MAX_CHARS = 8000;
+const LIVE_TTL_SECONDS = 21600; // the cache's maximum
+
+function liveWrite_(body) {
+  const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
+  if (!token || body.token !== token) return json({ ok: false, error: 'Wrong token' });
+  const state = body.state;
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return json({ ok: false, error: 'No live state' });
+  const text = JSON.stringify(state);
+  if (text.length > LIVE_MAX_CHARS) return json({ ok: false, error: 'Live state too large' });
+  const cache = CacheService.getScriptCache();
+  // Requests can arrive out of order: never replace a newer state of the same game.
+  const old = parseJson_(cache.get(LIVE_CACHE_KEY));
+  if (old && old.gameKey === state.gameKey && Number(old.sentAt) > Number(state.sentAt)) {
+    return json({ ok: true, version: VERSION, kept: 'newer' });
+  }
+  state.receivedAt = Date.now();
+  cache.put(LIVE_CACHE_KEY, JSON.stringify(state), LIVE_TTL_SECONDS);
+  return json({ ok: true, version: VERSION });
+}
+
+function liveRead_(body) {
+  const key = PropertiesService.getScriptProperties().getProperty(VIEW_KEY_PROPERTY);
+  if (!key || typeof body.key !== 'string' || body.key !== key) {
+    return json({ ok: false, code: 'bad_key', error: 'This dashboard link has been replaced. Ask for the new one' });
+  }
+  const live = parseJson_(CacheService.getScriptCache().get(LIVE_CACHE_KEY));
+  return json({ ok: true, version: VERSION, now: Date.now(), live: live });
+}
+
+function parseJson_(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return null;
+  }
+}

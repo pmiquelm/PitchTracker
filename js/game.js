@@ -232,6 +232,11 @@ export function initialState(game) {
     pending: null,      // { pitchId } after a ball in play, until its outcome is chosen
     lastPaEnd: null,
     lastHalfEnd: false,
+    // Live score (for the stream graphic). Runs are tapped in by hand, plus the obvious ones
+    // the app can work out (walks with the bases loaded, home runs). bases = [1st, 2nd, 3rd].
+    score: gameTeams(game).map(() => 0),
+    bases: [false, false, false],
+    paLog: [],          // { team, name, result } for every finished plate appearance with a result
   };
 }
 
@@ -292,6 +297,7 @@ function stepHalf(s, delta) {
   if (s.bp) return; // no innings in BP
   abandonPa(s);
   s.outs = 0;
+  s.bases = [false, false, false];
   if (s.teams.length === 1) {
     s.inning = Math.max(1, s.inning + delta);
     return;
@@ -311,6 +317,36 @@ function addOuts(s, n) {
   }
 }
 
+function addRuns(s, team, n) {
+  if (!s.score || !n) return;
+  s.score = s.score.map((r, i) => (i === team ? Math.max(0, r + n) : r));
+}
+
+// Walk, intentional walk, hit by pitch, catcher's interference: the batter takes first and
+// only forced runners move up. With the bases loaded a run scores.
+function forceAdvance(s) {
+  if (s.bp || !s.bases) return;
+  const b = s.bases.slice();
+  if (!b[0]) b[0] = true;
+  else if (!b[1]) b[1] = true;
+  else if (!b[2]) b[2] = true;
+  else addRuns(s, battingIndex(s), 1);
+  s.bases = b;
+}
+
+// Home run: everyone on base scores, and the batter.
+function homeRun(s) {
+  if (s.bp || !s.bases) return;
+  addRuns(s, battingIndex(s), 1 + s.bases.filter(Boolean).length);
+  s.bases = [false, false, false];
+}
+
+// Remembers the result of the batter at the plate (before the next batter comes up).
+function logPa(s, result) {
+  if (!s.paLog) return;
+  s.paLog = [...s.paLog, { team: battingIndex(s), name: currentBatter(s).name, result }];
+}
+
 export function reduce(prev, ev) {
   const s = { ...prev, lastPaEnd: null, lastHalfEnd: false };
   const d = ev.data || {};
@@ -326,6 +362,8 @@ export function reduce(prev, ev) {
         s.pitchInPa += 1;
         s.pending = { pitchId: ev.id };
       } else if (r.paEnd) {
+        logPa(s, r.paEnd === 'strikeout' ? 'K' : 'BB');
+        if (r.paEnd === 'walk') forceAdvance(s);
         nextBatter(s, r.paEnd);
         if (r.paEnd === 'strikeout') addOuts(s, 1);
       } else {
@@ -338,12 +376,16 @@ export function reduce(prev, ev) {
     case 'outcome': {
       if (!s.pending) return s; // nothing to attach it to
       const o = outcomeInfo(d.category, d.result);
+      logPa(s, d.result);
+      if (d.result === 'HR') homeRun(s);
       nextBatter(s, 'in_play');
       addOuts(s, o.outs);
       return s;
     }
     case 'nextBatter': {
       settlePending(s);
+      if (d.reason && d.reason !== 'other' && NEXT_BATTER_REASONS[d.reason]) logPa(s, d.reason);
+      if (['HBP', 'IBB', 'CI'].includes(d.reason)) forceAdvance(s);
       nextBatter(s, 'manual');
       addOuts(s, NEXT_BATTER_REASONS[d.reason]?.outs || 0);
       return s;
@@ -379,6 +421,14 @@ export function reduce(prev, ev) {
     case 'outs':
       settlePending(s);
       addOuts(s, d.delta);
+      return s;
+    case 'score':
+      // Live score: a run added or taken away by hand.
+      addRuns(s, d.team, d.delta);
+      return s;
+    case 'base':
+      // Live score: a runner put on or taken off a base (0 = first, 1 = second, 2 = third).
+      if (s.bases && d.base >= 0 && d.base <= 2) s.bases = s.bases.map((b, i) => (i === d.base ? !b : b));
       return s;
     case 'inning':
       // Games from before half-innings: a plain inning number.
@@ -516,4 +566,70 @@ export function nextBatterPaRow(game, state, reason, ev) {
   const r = NEXT_BATTER_REASONS[reason];
   if (!r || reason === 'other') return null;
   return buildPaRow(game, state, { result: reason, category: PA_RESULTS[reason].category, outs: r.outs }, ev);
+}
+
+// ---- Live score graphic ----
+// Short codes for a batter's line on the stream graphic ("1-2, K, 1B").
+export const PA_SHORT = {
+  K: 'K', BB: 'BB', '1B': '1B', '2B': '2B', '3B': '3B', HR: 'HR', GO: 'GO', LO: 'LO', FO: 'FO', DP: 'DP',
+  FC: 'FC', SAC_BUNT: 'SAC', SAC_FLY: 'SF', E_GROUND: 'E', E_LINE: 'E', E_FLY: 'E',
+  HBP: 'HBP', IBB: 'IBB', CI: 'CI', OUT_RULE: 'OUT',
+};
+const HITS = new Set(['1B', '2B', '3B', 'HR']);
+const NOT_AT_BATS = new Set(['BB', 'IBB', 'HBP', 'CI', 'SAC_BUNT', 'SAC_FLY']);
+
+// What the batter at the plate has done so far in this game, e.g. "0-1, Strikeout" after one
+// plate appearance, "1-2, K, 1B, BB" after more. Empty before their first one.
+export function batterLine(state) {
+  if (state.bp || !state.paLog) return '';
+  const team = battingIndex(state);
+  const name = currentBatter(state).name;
+  const results = state.paLog.filter((p) => p.team === team && p.name === name).map((p) => p.result);
+  if (!results.length) return '';
+  const hits = results.filter((r) => HITS.has(r)).length;
+  const atBats = results.filter((r) => !NOT_AT_BATS.has(r)).length;
+  const detail = results.length === 1
+    ? (PA_RESULTS[results[0]]?.label || results[0])
+    : results.map((r) => PA_SHORT[r] || r).join(', ');
+  return `${hits}-${atBats}, ${detail}`;
+}
+
+// A short team name for the graphic: the name itself if it's short, else its first letters.
+export function teamShort(name) {
+  const n = String(name || '').trim();
+  if (n.length <= 4) return n.toUpperCase();
+  const words = n.split(/\s+/).filter(Boolean);
+  if (words.length >= 2 && words.length <= 4) return words.map((w) => w[0]).join('').toUpperCase();
+  return n.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || n.slice(0, 3).toUpperCase();
+}
+
+// Everything the camera's score graphic shows, ready to draw (no baseball rules on that side).
+// `changedAt` is when the last event was tapped, so the camera can line the change up with
+// its delayed stream.
+export function buildLiveState(game, state, changedAt) {
+  const two = state.teams.length > 1;
+  const team = (i) => {
+    const t = state.teams[i];
+    if (!t) return null;
+    return { name: t.name, short: teamShort(t.name), runs: state.score?.[i] || 0 };
+  };
+  const batter = currentBatter(state);
+  const ft = fieldingTeam(state);
+  return {
+    v: 1,
+    gameKey: game.key,
+    gameId: game.gameId,
+    changedAt: changedAt || 0,
+    away: team(0),
+    home: two ? team(1) : null,
+    inning: state.inning,
+    half: two ? state.half : 'top',
+    outs: state.outs,
+    balls: state.balls,
+    strikes: state.strikes,
+    bases: (state.bases || [false, false, false]).slice(),
+    inPlay: !!state.pending,
+    pitcher: { name: ft.pitcher || '', pitches: ft.pitcherPitches || 0 },
+    batter: { name: batter.name || '', number: batter.number || '', line: batterLine(state) },
+  };
 }

@@ -403,6 +403,67 @@ const OUT = process.argv[2];
   await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
   await c.waitForSelector('.tag:has-text("Live BP")');
   await coach.close();
+  // ---- Live score: a live game shows runs and bases, and sends its state for the camera after every tap
+  const liveCtx = await browser.newContext({ ...devices['iPhone 14'] });
+  const lives = []; let liveScriptOld = false;
+  await liveCtx.route('https://script.google.com/**', async route => {
+    const b = JSON.parse(route.request().postData() || '{}');
+    const reply = (o) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
+    if (b.action === 'live') {
+      assert.equal(b.token, 'secret-token-1');
+      if (liveScriptOld) return reply({ ok: false, error: 'No rows' }); // a script from before the live score
+      lives.push(b.state); return reply({ ok: true, version: 11 });
+    }
+    if (b.action === 'rosters') return reply({ ok: true, version: 11, rosters: [] });
+    reply({ ok: true, version: 11 });
+  });
+  const L = await liveCtx.newPage();
+  await L.goto(shareLink); await accept(L); await L.waitForSelector('text=New game');
+  await L.getByText('New game').click();
+  await L.fill('input[name=gameId]', '2026-11-30-LIVE');
+  await L.fill('input[name=t0_team]', 'Tigers'); await L.fill('input[name=t1_team]', 'Bonn Capitals');
+  await L.fill('input[name=t1_pitcher]', 'Garcia');
+  await L.fill('input[name=t0_name0]', 'Lopez'); await L.fill('input[name=t0_name1]', 'Smith'); await L.fill('input[name=t0_name2]', 'Jones');
+  await L.check('input[name=live]');
+  await L.screenshot({ path: OUT + '/20-live-setup.png' });
+  await L.getByText('Start game').click(); await L.waitForSelector('.live-bar');
+  const lastLive = async (pred) => { for (let i = 0; i < 50; i++) { const s = lives.at(-1); if (s && pred(s)) return s; await L.waitForTimeout(100); } throw new Error('live state never matched: ' + JSON.stringify(lives.at(-1))); };
+  await lastLive(s => s.gameId === '2026-11-30-LIVE' && s.batter.name === 'Lopez');
+  const lp = async (t, z, a) => { for (const v of [t, z, a]) await L.click(`[data-act=pad][data-value=${v}]`); };
+  // Lopez strikes out; Smith walks: runner on first, by itself
+  for (let i = 0; i < 3; i++) await lp('FB', 'IN', 'TAKE');
+  for (let i = 0; i < 4; i++) await lp('FB', 'OUT', 'TAKE');
+  await L.waitForSelector('.base.b1.on');
+  // Tap second and third: runners there too; a run for the home team, then one taken back
+  await L.click('.base.b2'); await L.click('.base.b3');
+  await L.click('[data-act=run][data-team="1"][data-delta="1"]'); await L.click('[data-act=run][data-team="1"][data-delta="1"]');
+  await L.click('[data-act=run][data-team="1"][data-delta="-1"]');
+  await lp('CB', 'OUT', 'TAKE');
+  let st = await lastLive(s => s.balls === 1);
+  assert.deepEqual([st.bases, st.home.runs, st.away.runs, st.home.short, st.outs, st.pitcher, st.batter.name], [[true, true, true], 1, 0, 'BC', 1, { name: 'Garcia', pitches: 8 }, 'Jones']);
+  await L.waitForSelector('.live-dot .ok');
+  await L.screenshot({ path: OUT + '/21-live-tracker.png' });
+  // Undo takes the ball back, in the graphic too
+  await L.click('[data-act=undo]'); st = await lastLive(s => s.balls === 0);
+  // Home run: everyone scores for the away team, bases empty
+  await lp('FB', 'IN', 'IN_PLAY'); await L.click('[data-act=tree-cat][data-value=hit]');
+  await L.click('[data-act=tree-result][data-value=HR]'); await L.click('[data-act=tree-fielder][data-value=LF]');
+  st = await lastLive(s => s.away.runs === 4);
+  assert.deepEqual(st.bases, [false, false, false]);
+  // Lopez again: his line so far
+  st = await lastLive(s => s.batter.name === 'Lopez');
+  assert.equal(st.batter.line, '0-1, Strikeout');
+  // An old sheet script: the dot warns, nothing else changes; the pitch is still kept
+  liveScriptOld = true;
+  await lp('FB', 'OUT', 'TAKE'); await L.waitForSelector('.live-dot .warn');
+  await L.click('.live-dot'); await L.waitForSelector('#toast:has-text("out of date")').catch(() => {});
+  liveScriptOld = false;
+  await lastLive(s => s.balls === 1);
+  // Turning live off from the menu tells the camera, and hides the bar
+  await L.click('[data-act=menu]'); await L.click('dialog [data-act=live-toggle]');
+  await lastLive(s => s.off === true);
+  assert.equal(await L.locator('.live-bar').count(), 0);
+  await liveCtx.close();
   // ---- Declining a link: not connected, and not asked again at every launch
   const wary = await browser.newContext({ ...devices['iPhone 14'] });
   const w = await wary.newPage(); await w.goto(shareLink);
