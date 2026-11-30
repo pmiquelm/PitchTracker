@@ -221,8 +221,16 @@ export function buildModel(data) {
   return {
     plays,
     games: buildGames(plays, videoLinks, scoresheetLinks),
-    runModel: { rates: rateRows, re: reTable(runModel, values) },
+    // The fitted model too (fit.we, fit.re, fit.swing), and the average swing of a plate appearance
+    // (leverage 1), for the worked examples on the "How the numbers work" page.
+    runModel: { rates: rateRows, re: reTable(runModel, values), fit: runModel, avgSwing: avgSwing(values) },
   };
+}
+
+// The average expected swing in win probability over every plate appearance: what leverage 1 is.
+function avgSwing(values) {
+  const pa = [...values.values()].filter((v) => v.isPa && Number.isFinite(v.liRaw));
+  return pa.length ? pa.reduce((a, v) => a + v.liRaw, 0) / pa.length : null;
 }
 
 function appPlay(game, row, code, out, pitches) {
