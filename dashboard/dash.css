@@ -260,15 +260,25 @@ table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabu
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .chart .dot { fill: var(--accent); }
 .chart .end { fill: var(--text); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+/* The charts' tooltip (one for the page, placed by showTip()). */
 .tip {
-  position: absolute; z-index: 2; max-width: 250px; pointer-events: none;
-  padding: 8px 10px; font-size: .8rem; line-height: 1.35;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+  position: fixed; left: 0; top: 0; z-index: 50; max-width: 260px; pointer-events: none;
+  padding: 8px 11px 9px; font-size: .8rem; line-height: 1.4; color: var(--text);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 8px 24px rgba(0, 0, 0, .16);
+  opacity: 0; transform: translateY(3px); transition: opacity .08s ease-out, transform .08s ease-out;
 }
-.tip[hidden] { display: none; }
-.tip .tiles { justify-content: flex-start; margin: 3px 0; }
-.tip-h { font-weight: 600; }
-.tip-v { color: var(--accent); }
+.tip.on { opacity: 1; transform: none; }
+.tip .tiles { justify-content: flex-start; margin: 4px 0; }
+.tip-h { font-weight: 700; font-size: .82rem; margin-bottom: 2px; }
+.tip-big strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.tip-big { margin: 1px 0 2px; }
+.tip-type { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.tip-type .tile { width: 10px; height: 10px; min-width: 0; border-radius: 50%; }
+.tip-v { color: var(--accent); margin-top: 3px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .tip { transition: none; } }
 .pos { color: var(--pos); }
 .neg { color: var(--neg); }
 .stats th.wrap { white-space: normal; min-width: 180px; max-width: 280px; }
@@ -325,13 +335,21 @@ details.model summary { cursor: pointer; font-weight: 600; }
 .chart-box .val { fill: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart-box .faint { opacity: .55; }
 .chart-box .sel-row { fill: var(--accent-soft); }
+.chart-box .row-bg { fill: transparent; }
+.chart-box .cmp-row.hot .row-bg { fill: var(--accent-soft); opacity: .55; }
+.chart-box .cmp-row.hot .track { stroke: var(--muted); }
+.chart-box .guide { stroke: var(--muted); stroke-width: 1; opacity: .5; }
+.chart-box .pt.hot { stroke-width: 6; }
 .cmp { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: .85rem; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.stats th.sort { cursor: pointer; user-select: none; }
-.stats th.sort.asc::after { content: ' ▲'; font-size: .7em; }
-.stats th.sort.desc::after { content: ' ▼'; font-size: .7em; }
+.stats th.sort, .lb-t th.sort { cursor: pointer; user-select: none; }
+.stats th.sort:hover, .lb-t th.sort:hover { color: var(--text); }
+.stats th.sort.asc::after, .lb-t th.sort.asc::after { content: ' ▲'; font-size: .7em; }
+.stats th.sort.desc::after, .lb-t th.sort.desc::after { content: ' ▼'; font-size: .7em; }
+/* A grouped table names its group once, until it is sorted some other way. */
+.stats:not(.resorted) tbody th.repeat, .stats:not(.resorted) tbody th.repeat * { color: transparent; }
 .stats tfoot th, .stats tfoot td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; }
 .count-grid { display: grid; gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 520px; }
 .count { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }

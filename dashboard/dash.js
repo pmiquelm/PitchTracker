@@ -88,6 +88,70 @@ function s(tag, attrs) {
   return el;
 }
 
+// ---------- chart tooltips ----------
+// One tooltip for every chart, shown the moment the pointer is over something (the browser's own
+// SVG <title> waits a second or more and can't be styled). It follows the pointer and keeps
+// inside the window. On a touch screen a tap shows it, and the next tap elsewhere or a scroll
+// hides it.
+
+let tipEl = null;
+let tipOwner = null;
+
+function showTip(owner, ev, children) {
+  if (!tipEl) {
+    tipEl = h('div', { class: 'tip float', role: 'tooltip' });
+    document.body.append(tipEl);
+  }
+  if (owner !== tipOwner || children) { tipEl.replaceChildren(...children.flat().filter(Boolean)); tipOwner = owner; }
+  tipEl.classList.add('on');
+  const pad = 8;
+  const w = tipEl.offsetWidth;
+  const hgt = tipEl.offsetHeight;
+  const gap = ev.pointerType === 'touch' ? 28 : 14; // clear of the finger
+  let left = ev.clientX + 14;
+  if (left + w > window.innerWidth - pad) left = ev.clientX - 14 - w;
+  let top = ev.clientY - hgt - gap;
+  if (top < pad) top = ev.clientY + gap;
+  tipEl.style.left = `${Math.max(pad, Math.min(left, window.innerWidth - w - pad))}px`;
+  tipEl.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - hgt - pad))}px`;
+}
+
+function hideTip(owner) {
+  if (!tipEl || (owner && owner !== tipOwner)) return;
+  tipEl.classList.remove('on');
+  tipOwner = null;
+}
+
+// Hover (or tap) on `el` shows what build(ev) returns: { key, lines } (null for nothing). A new
+// key redraws the tip; the same one only moves it. `leave` runs when the tip goes.
+function hoverTip(el, build, leave) {
+  let key = null;
+  const move = (ev) => {
+    const b = build(ev);
+    if (!b) { hideTip(el); key = null; leave?.(); return; }
+    showTip(el, ev, b.key !== key || tipOwner !== el ? b.lines : null);
+    key = b.key;
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerdown', move);
+  el.addEventListener('pointerleave', (ev) => { if (ev.pointerType !== 'touch') { hideTip(el); key = null; leave?.(); } });
+  el.addEventListener('tip-hide', () => { key = null; leave?.(); });
+}
+
+const dropTip = (ev) => {
+  if (!tipOwner || (ev.target instanceof Node && tipOwner.contains(ev.target))) return;
+  const owner = tipOwner;
+  hideTip();
+  owner.dispatchEvent(new Event('tip-hide'));
+};
+document.addEventListener('pointerdown', dropTip, true);
+window.addEventListener('scroll', dropTip, { passive: true, capture: true });
+
+// Tooltip lines: a heading, a big value with what it rests on, and quieter lines under it.
+const tipHead = (text) => h('div', { class: 'tip-h', text });
+const tipVal = (value, rest) => h('div', { class: 'tip-big' }, h('strong', { text: value }), rest ? h('span', { class: 'muted', text: ` ${rest}` }) : null);
+const tipLine = (text, cls = 'muted') => h('div', { class: cls, text });
+
 // The team in the most games is most likely "us" (opponents change from game to game).
 function ourTeam(teams) {
   const inGames = (t) => model.games.filter((g) => g.teams.includes(t)).length;
@@ -335,7 +399,74 @@ function render() {
 
 function redraw() {
   for (const fn of drawQueue) fn();
+  document.querySelectorAll('main table.stats, main table.lb-t').forEach(sortable);
   document.querySelectorAll('.scroll > table.stats').forEach(freezeNames);
+}
+
+// ---------- any table: sort on a click on its heading ----------
+// Tables built by sortTable() sort themselves (and keep their order in ui); every other table
+// sorts in place here. The order a table was in is remembered by its headings for this visit, so
+// it survives moving between games and players. Numbers sort high first, text A to Z; a second
+// click turns it round, a third goes back to the table's own order. A cell's data-sort, where set,
+// is what it sorts by. Blanks go last either way.
+
+const tableSorts = new Map(); // heading texts → { col, dir }
+// The i-th cell of a row, not counting the spacer freezeNames() puts after the names.
+const cellAt = (tr, i) => [...tr.cells].filter((c) => !c.classList.contains('gap'))[i];
+
+function sortValue(cell) {
+  if (!cell) return null;
+  if (cell.dataset.sort !== undefined) { const n = Number(cell.dataset.sort); return Number.isFinite(n) ? n : cell.dataset.sort; }
+  const full = cell.querySelector('.c-full');
+  const link = cell.querySelector('button.link');
+  const t = (full || link || cell).textContent.trim();
+  if (!t || t === '–') return null;
+  const num = t.replace(/^▶\s*/, '').replace('−', '-').replace('±', '').replace(/[%,]/g, '');
+  return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(num) ? Number(num) : t;
+}
+
+function sortable(table) {
+  if (table.dataset.sortable || table.querySelector('th.sort')) return;
+  const body = table.tBodies[0];
+  const headRow = table.tHead?.rows[0];
+  if (!body || !headRow || body.rows.length < 2 || [...body.rows].some((tr) => [...tr.cells].some((c) => c.colSpan > 1))) return;
+  table.dataset.sortable = '1';
+  const original = [...body.rows];
+  const heads = [...headRow.cells];
+  const id = heads.map((th) => th.textContent.trim()).join('|');
+  const apply = (state) => {
+    heads.forEach((th, i) => {
+      const on = state && state.col === i;
+      th.classList.toggle('asc', !!on && state.dir > 0);
+      th.classList.toggle('desc', !!on && state.dir < 0);
+      if (on) th.setAttribute('aria-sort', state.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+    });
+    table.classList.toggle('resorted', !!state);
+    if (!state) { body.append(...original); return; }
+    const keyed = original.map((tr, k) => ({ tr, k, v: sortValue(cellAt(tr, state.col)) }));
+    keyed.sort((a, b) => {
+      if (a.v === null || b.v === null) return (a.v === null) - (b.v === null) || a.k - b.k;
+      const d = typeof a.v === 'number' && typeof b.v === 'number' ? a.v - b.v : String(a.v).localeCompare(String(b.v), undefined, { numeric: true });
+      return state.dir * d || a.k - b.k;
+    });
+    body.append(...keyed.map((x) => x.tr));
+  };
+  heads.forEach((th, i) => {
+    th.classList.add('sort');
+    th.tabIndex = 0;
+    th.setAttribute('role', 'button');
+    th.addEventListener('click', () => {
+      const cur = tableSorts.get(id);
+      // First click: numbers high first, text A to Z. Then the other way, then the table's own order.
+      const first = typeof original.map((tr) => sortValue(cellAt(tr, i))).find((v) => v !== null) === 'number' ? -1 : 1;
+      const next = !cur || cur.col !== i ? { col: i, dir: first } : cur.dir === first ? { col: i, dir: -first } : null;
+      if (next) tableSorts.set(id, next); else tableSorts.delete(id);
+      apply(next);
+    });
+    th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } });
+  });
+  const saved = tableSorts.get(id);
+  if (saved && saved.col < heads.length) apply(saved);
 }
 
 // ---------- wide tables: names that shrink as you scroll ----------
@@ -555,37 +686,30 @@ function drawWpChart() {
   svg.append(dot);
   const hit = s('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' });
   svg.append(hit);
-  const tip = h('div', { class: 'tip', hidden: true });
   const at = (ev) => {
     const r = svg.getBoundingClientRect();
     const mx = ((ev.clientX - r.left) / r.width) * W;
     const i = Math.max(1, Math.min(plays.length, Math.round(((mx - m.l) / (W - m.l - m.r)) * plays.length)));
     return { q: pts[i], scale: r.width / W };
   };
-  const show = (ev) => {
-    const { q, scale } = at(ev);
+  hoverTip(hit, (ev) => {
+    const { q } = at(ev);
     const p = q.p;
     dot.setAttribute('cx', x(q.i));
     dot.setAttribute('cy', y(q.v));
     dot.setAttribute('visibility', 'visible');
-    tip.replaceChildren(...[
-      h('div', { class: 'tip-h', text: `${halfName(p)} · ${p.batter || ''}` }),
+    return { key: q.i, lines: [
+      tipHead(`${halfName(p)} · ${p.batter || ''}`),
       h('div', { text: p.desc }),
       p.pitches.length ? h('div', {}, pitchTiles(p.pitches)) : null,
-      h('div', { class: 'muted', text: `${team} ${Math.round(q.v)}% · WPA ${sgn(p.wp.wpa)} for ${p.team} · leverage ${(p.wp.li ?? 0).toFixed(1)}` }),
+      tipVal(`${Math.round(q.v)}%`, `${team} to win`),
+      tipLine(`WPA ${sgn(p.wp.wpa)} for ${p.team} · leverage ${(p.wp.li ?? 0).toFixed(1)}`),
       p.video !== null ? h('div', { class: 'tip-v', text: '▶ Tap to play it' }) : null,
-    ].filter(Boolean));
-    tip.hidden = false;
-    const left = Math.min(x(q.i) * scale + 12, el.clientWidth - 250);
-    tip.style.left = `${Math.max(0, left)}px`;
-    tip.style.top = `${Math.max(0, y(q.v) * scale - 90)}px`;
-  };
-  hit.addEventListener('pointermove', show);
-  hit.addEventListener('pointerdown', show);
-  hit.addEventListener('pointerleave', () => { tip.hidden = true; dot.setAttribute('visibility', 'hidden'); });
+    ] };
+  }, () => dot.setAttribute('visibility', 'hidden'));
   hit.addEventListener('click', (ev) => { const { q } = at(ev); if (q.p.video !== null) seek(q.p.video, true); });
   if (plays.some((p) => p.video !== null)) hit.style.cursor = 'pointer';
-  el.replaceChildren(svg, tip);
+  el.replaceChildren(svg);
 }
 
 function wpaCell(v) {
@@ -600,9 +724,9 @@ function bigPlays(game) {
       h('thead', {}, h('tr', {}, ...['Play', 'Inning', 'Batter', 'Score before', 'Pitches', 'Leverage', 'WPA', 'Error by'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...rows.map((p) => h('tr', {},
         h('th', { class: 'wrap', 'data-short': p.code }, p.video !== null ? h('button', { class: 'link', title: 'Play it in the video', onclick: () => seek(p.video, true), text: `▶ ${p.desc}` }) : p.desc),
-        h('td', { text: halfName(p) }), h('td', { class: 'left', text: p.batter }),
+        h('td', { 'data-sort': p.seq, text: halfName(p) }), h('td', { class: 'left', text: p.batter }),
         h('td', { text: p.awayBefore !== null ? `${p.awayBefore}–${p.homeBefore}` : '' }),
-        h('td', {}, pitchTiles(p.pitches)), h('td', { text: (p.wp.li ?? 0).toFixed(1) }), wpaCell(p.wp.wpa),
+        h('td', { 'data-sort': p.pitches.length }, pitchTiles(p.pitches)), h('td', { text: (p.wp.li ?? 0).toFixed(1) }), wpaCell(p.wp.wpa),
         h('td', { class: 'left', text: p.wp.errorFielder })))))));
 }
 
@@ -1025,7 +1149,7 @@ function renderPeople(main, plays, role) {
   // Game by game
   const trendMetrics = METRICS[role].filter((m) => m.trend);
   main.append(h('section', { id: batter ? 'hit-trend' : 'pit-trend' }, h('h2', { text: 'Game by game' }),
-    h('p', { class: 'muted small', text: `Each game in date order${person ? `, for ${person.name}; the grey line is the whole team` : ' for the whole team'}. Hollow dots rest on fewer than 5 chances. The dashed line is the rate over all the games.` }),
+    h('p', { class: 'muted small', text: `Each game in date order${person ? `, for ${person.name}; the grey line is the whole team` : ' for the whole team'}. Bigger dots rest on more chances; hollow ones on fewer than 5. The dashed line is the rate over all the games.` }),
     trends(trendMetrics, byGame(subject, model.games), person ? byGame(teamPlays, model.games) : null, s)));
 
   // Within the team
@@ -1140,17 +1264,50 @@ function drawTrend(el, m, rows, teamRows, overall) {
   }
   const pts = rows.map((r, i) => ({ i, r, v: m.get(r.line) })).filter((q) => q.v !== null);
   path(pts, 'line');
-  for (const q of pts) {
+  const guide = s('line', { y1: T, y2: H - B, class: 'guide', visibility: 'hidden' });
+  svg.append(guide);
+  const maxDen = Math.max(...pts.map((q) => m.den(q.r.line)));
+  const dots = pts.map((q) => {
     const den = m.den(q.r.line);
-    const c = s('circle', { cx: x(q.i), cy: y(q.v), r: 4.5, class: den < 5 ? 'pt hollow' : 'pt' });
-    const title = s('title');
-    title.textContent = `${q.r.title}: ${fmtMetric(m, q.v)} (${m.num(q.r.line)} of ${den} ${m.noun})`;
-    c.append(title);
+    const c = s('circle', { cx: x(q.i), cy: y(q.v), r: dotR(den, maxDen, 2.5, 7.5).toFixed(1), class: den < 5 ? 'pt hollow' : 'pt',
+      'aria-label': `${q.r.title}: ${fmtMetric(m, q.v)} (${m.num(q.r.line)} of ${den} ${m.noun})` });
     svg.append(c);
-  }
+    return c;
+  });
   if (!pts.length) { const t = s('text', { x: W / 2, y: y(max / 2), class: 'axis', 'text-anchor': 'middle' }); t.textContent = 'Nothing to count yet'; svg.append(t); }
+  if (pts.length) {
+    // Anywhere over the chart: the nearest game.
+    const hit = s('rect', { x: L, y: 0, width: W - L, height: H, fill: 'transparent' });
+    svg.append(hit);
+    const teamById = teamRows ? new Map(teamRows.map((r) => [r.id, r])) : null;
+    let hot = null;
+    const off = () => { hot?.classList.remove('hot'); hot = null; guide.setAttribute('visibility', 'hidden'); };
+    hoverTip(hit, (ev) => {
+      const r = svg.getBoundingClientRect();
+      const mx = ((ev.clientX - r.left) / r.width) * W;
+      let k = 0;
+      pts.forEach((q, j) => { if (Math.abs(x(q.i) - mx) < Math.abs(x(pts[k].i) - mx)) k = j; });
+      const q = pts[k];
+      if (hot !== dots[k]) { off(); hot = dots[k]; hot.classList.add('hot'); }
+      guide.setAttribute('x1', x(q.i)); guide.setAttribute('x2', x(q.i)); guide.setAttribute('visibility', 'visible');
+      const den = m.den(q.r.line);
+      const tl = teamById?.get(q.r.id)?.line;
+      const tv = tl ? m.get(tl) : null;
+      return { key: k, lines: [
+        tipHead(`${q.r.label} · ${q.r.title}`),
+        tipVal(fmtMetric(m, q.v), `${m.num(q.r.line)} of ${den} ${m.noun}`),
+        den < 5 ? tipLine('Fewer than 5: a small sample') : null,
+        tv !== null && tv !== undefined ? tipLine(`Team that game ${fmtMetric(m, tv)}`) : null,
+        overall !== null ? tipLine(`All games ${fmtMetric(m, overall)}`) : null,
+      ] };
+    }, off);
+  }
   el.replaceChildren(svg);
 }
+
+// Dot sizes: a dot's area grows with what it rests on (its sample size), from lo to hi radius
+// for the biggest in the chart.
+const dotR = (den, maxDen, lo, hi) => lo + (hi - lo) * Math.sqrt(Math.max(0, den) / Math.max(1, maxDen));
 
 // The team side by side on one metric: a row per player, the dot their rate (fastball and curveball
 // dots too where it applies), the dashed line the team's.
@@ -1168,7 +1325,7 @@ function compareSection(role, roster, teamLine, person) {
   later(() => drawCompare(chart, m, rows, m.get(teamLine), person, role));
   return h('section', { id: role === 'batter' ? 'hit-compare' : 'pit-compare' },
     h('h2', { text: `Compare ${role === 'batter' ? 'hitters' : 'pitchers'}` }), chips,
-    h('p', { class: 'muted small', text: `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Hollow dots rest on fewer than 5. Tap a name to open that player.` }),
+    h('p', { class: 'muted small', text: `${m.long}: ${m.noun === 'pitches' ? 'out of' : 'over'} ${m.noun}. ${m.type ? 'Blue and orange dots are fastballs and curveballs. ' : ''}The dashed line is the whole team. Bigger dots rest on more; hollow ones on fewer than 5. Tap a name to open that player.` }),
     rows.length ? chart : empty('Nothing to compare yet.'));
 }
 
@@ -1189,34 +1346,49 @@ function drawCompare(el, m, rows, teamV, person, role) {
     svg.append(t);
   }
   if (teamV !== null) svg.append(s('line', { x1: x(teamV), x2: x(teamV), y1: T - 4, y2: H - 4, class: 'ref' }));
+  const maxDen = Math.max(...rows.map((r) => r.den));
+  const maxTypeDen = m.type ? Math.max(1, ...rows.flatMap((r) => ['FB', 'CB'].map((t) => m.type(r.p.line, t)[1] || 0))) : 1;
   rows.forEach((r, i) => {
     const cy = T + i * rowH + rowH / 2;
     const sel = person && r.p.key === person.key;
-    if (sel) svg.append(s('rect', { x: 0, y: cy - rowH / 2, width: W, height: rowH, class: 'sel-row' }));
+    // A row is one group, so pointing anywhere along it shows that player's numbers.
+    const g = s('g', { class: 'cmp-row' });
+    g.append(s('rect', { x: 0, y: cy - rowH / 2, width: W, height: rowH, class: sel ? 'sel-row' : 'row-bg' }));
     const name = s('text', { x: L - 8, y: cy + 4, 'text-anchor': 'end', class: `name${sel ? ' on' : ''}` });
     const nm = r.p.name;
     name.textContent = nm.length > L / 7 ? `${nm.slice(0, Math.floor(L / 7) - 1)}…` : nm;
-    const t1 = s('title'); t1.textContent = nm; name.append(t1);
     name.addEventListener('click', () => openPerson(role, r.p));
-    svg.append(name);
-    svg.append(s('line', { x1: L, x2: W - R, y1: cy, y2: cy, class: 'track' }));
+    g.append(name);
+    g.append(s('line', { x1: L, x2: W - R, y1: cy, y2: cy, class: 'track' }));
+    const types = [];
     if (m.type) {
       for (const t of ['FB', 'CB']) {
         const [v, den] = m.type(r.p.line, t);
         if (v === null) continue;
-        const c = s('circle', { cx: x(v), cy, r: 4, class: `pt-${t}${den < 5 ? ' hollow' : ''}` });
-        const tt = s('title'); tt.textContent = `${nm}, ${t === 'FB' ? 'fastballs' : 'curveballs'}: ${fmtMetric(m, v)} (of ${den})`; c.append(tt);
-        svg.append(c);
+        types.push({ t, v, den });
+        g.append(s('circle', { cx: x(v), cy, r: dotR(den, maxTypeDen, 2, 6).toFixed(1), class: `pt-${t}${den < 5 ? ' hollow' : ''}`,
+          'aria-label': `${nm}, ${t === 'FB' ? 'fastballs' : 'curveballs'}: ${fmtMetric(m, v)} (of ${den})` }));
       }
     }
     if (r.v !== null) {
-      const c = s('circle', { cx: x(r.v), cy, r: 6, class: `pt${r.den < 5 ? ' hollow' : ''}` });
-      const tt = s('title'); tt.textContent = `${nm}: ${fmtMetric(m, r.v)} (${m.num(r.p.line)} of ${r.den} ${m.noun})`; c.append(tt);
-      svg.append(c);
+      g.append(s('circle', { cx: x(r.v), cy, r: dotR(r.den, maxDen, 3, 9).toFixed(1), class: `pt${r.den < 5 ? ' hollow' : ''}`,
+        'aria-label': `${nm}: ${fmtMetric(m, r.v)} (${m.num(r.p.line)} of ${r.den} ${m.noun})` }));
     }
     const val = s('text', { x: W - 4, y: cy + 4, 'text-anchor': 'end', class: `val${r.den < 5 ? ' faint' : ''}` });
     val.textContent = fmtMetric(m, r.v);
-    svg.append(val);
+    g.append(val);
+    svg.append(g);
+    hoverTip(g, () => {
+      g.classList.add('hot');
+      return { key: i, lines: [
+        tipHead(nm),
+        tipVal(fmtMetric(m, r.v), `${m.num(r.p.line)} of ${r.den} ${m.noun}`),
+        ...types.map((q) => h('div', { class: 'tip-type' }, h('span', { class: `tile t-${q.t}` }),
+          `${q.t === 'FB' ? 'Fastballs' : 'Curveballs'} ${fmtMetric(m, q.v)}`, h('span', { class: 'muted', text: ` of ${q.den}` }))),
+        r.den < 5 ? tipLine('Fewer than 5: a small sample') : null,
+        teamV !== null ? tipLine(`Team ${fmtMetric(m, teamV)}`) : null,
+      ] };
+    }, () => g.classList.remove('hot'));
   });
   el.replaceChildren(svg);
 }
@@ -1293,7 +1465,7 @@ function arsenalTable(role, roster, pitches) {
     h('div', { class: 'scroll' }, h('table', { class: 'stats' },
       h('thead', {}, h('tr', {}, ...(groups[0].who !== null ? [h('th', { text: 'Pitcher' })] : []), ...head.map((x) => h('th', { text: x })))),
       h('tbody', {}, ...groups.flatMap((g) => g.list.map((r, i) => h('tr', {},
-        ...(g.who !== null ? [h('th', { text: i ? '' : g.who })] : []),
+        ...(g.who !== null ? [h('th', { class: i ? 'repeat' : null, text: g.who })] : []),
         h(g.who !== null ? 'td' : 'th', { class: 'left', text: PITCH_TYPES[r.type] || r.type }),
         ...cells(r).map((v) => h('td', { text: v })))))))));
 }
