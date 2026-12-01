@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 11;
+const VERSION = 12;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -1040,13 +1040,18 @@ loadGames();
 
 // ---- Live score (the camera's stream graphic) ----
 // The scorer's phone sends the whole live state after every tap ({action: 'live', token, state});
-// the camera reads the latest one about once a second ({action: 'liveState', key}, the viewer key).
+// the camera reads it with {action: 'liveState', key, since, wait} and the viewer key. With `since`
+// (the receivedAt of the state the camera already has) and `wait` (seconds, at most 25), the request is
+// held until a newer state arrives, so the camera hears about a tap a fraction of a second after the
+// script does instead of at its next poll.
 // It lives only in the script cache (up to 6 hours), not in the sheet: the pitches themselves
 // still arrive through the normal upload. No lock, so it's never held up by an upload.
 
 const LIVE_CACHE_KEY = 'live';
 const LIVE_MAX_CHARS = 8000;
 const LIVE_TTL_SECONDS = 21600; // the cache's maximum
+const LIVE_MAX_WAIT_SECONDS = 25;
+const LIVE_CHECK_MS = 200;
 
 function liveWrite_(body) {
   const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
@@ -1061,7 +1066,8 @@ function liveWrite_(body) {
   if (old && old.gameKey === state.gameKey && Number(old.sentAt) > Number(state.sentAt)) {
     return json({ ok: true, version: VERSION, kept: 'newer' });
   }
-  state.receivedAt = Date.now();
+  // Always later than the state it replaces: the camera waits for receivedAt to go up.
+  state.receivedAt = Math.max(Date.now(), (old && Number(old.receivedAt) + 1) || 0);
   cache.put(LIVE_CACHE_KEY, JSON.stringify(state), LIVE_TTL_SECONDS);
   return json({ ok: true, version: VERSION });
 }
@@ -1071,7 +1077,14 @@ function liveRead_(body) {
   if (!key || typeof body.key !== 'string' || body.key !== key) {
     return json({ ok: false, code: 'bad_key', error: 'This dashboard link has been replaced. Ask for the new one' });
   }
-  const live = parseJson_(CacheService.getScriptCache().get(LIVE_CACHE_KEY));
+  const cache = CacheService.getScriptCache();
+  const since = Number(body.since) || 0;
+  const rounds = Math.round(Math.min(Math.max(Number(body.wait) || 0, 0), LIVE_MAX_WAIT_SECONDS) * 1000 / LIVE_CHECK_MS);
+  let live = parseJson_(cache.get(LIVE_CACHE_KEY));
+  for (let i = 0; i < rounds && !(live && Number(live.receivedAt) > since); i++) {
+    Utilities.sleep(LIVE_CHECK_MS);
+    live = parseJson_(cache.get(LIVE_CACHE_KEY));
+  }
   return json({ ok: true, version: VERSION, now: Date.now(), live: live });
 }
 

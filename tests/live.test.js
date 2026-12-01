@@ -71,8 +71,12 @@ test("the batter's line: hits-at bats, then what they did", () => {
 test('team short names', () => {
   assert.equal(teamShort('Home'), 'HOME');
   assert.equal(teamShort('Tigers'), 'TIG');
-  assert.equal(teamShort('Red Sox'), 'RS');
-  assert.equal(teamShort('Bonn Capitals'), 'BC');
+  assert.equal(teamShort('Red Sox'), 'SOX');
+  assert.equal(teamShort('Bonn Capitals'), 'CAP');
+  assert.equal(teamShort('Berlin Skylarks'), 'SKY');
+  assert.equal(teamShort('Berlin Flamingos'), 'FLA');
+  assert.equal(teamShort('Köln Cardinals 2'), 'CAR');
+  assert.equal(teamShort('Bonn'), 'BONN');
   assert.equal(teamShort(''), '');
 });
 

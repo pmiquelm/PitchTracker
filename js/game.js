@@ -594,13 +594,15 @@ export function batterLine(state) {
   return `${hits}-${atBats}, ${detail}`;
 }
 
-// A short team name for the graphic: the name itself if it's short, else its first letters.
+// A short team name for the graphic: the name itself if it's short, else the first three letters
+// of its last word, the nickname ("Berlin Skylarks" → SKY, "Berlin Flamingos" → FLA): club names
+// often share the city, so initials would look alike.
 export function teamShort(name) {
   const n = String(name || '').trim();
   if (n.length <= 4) return n.toUpperCase();
-  const words = n.split(/\s+/).filter(Boolean);
-  if (words.length >= 2 && words.length <= 4) return words.map((w) => w[0]).join('').toUpperCase();
-  return n.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || n.slice(0, 3).toUpperCase();
+  // The last word with at least two letters ("Cardinals 2" → CAR).
+  const word = n.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter((w) => /\p{L}.*\p{L}/u.test(w)).at(-1);
+  return (word || n).slice(0, 3).toUpperCase();
 }
 
 // Everything the camera's score graphic shows, ready to draw (no baseball rules on that side).

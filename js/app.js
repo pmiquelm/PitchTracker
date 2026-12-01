@@ -3,7 +3,7 @@ import {
   PITCH_TYPES, ACTIONS, RESULT_LABELS, PA_END_LABELS, PA_RESULTS, OUTCOME_TREE, NEXT_BATTER_REASONS, BP_NEXT_REASONS, isBp,
   gameDate, localDate,
   replay, buildPitchRow, pitchPaRow, outcomePaRow, nextBatterPaRow, activeEvents,
-  battingIndex, fieldingIndex, battingTeam, fieldingTeam, currentBatter, halfLabel, gameTeams, buildLiveState,
+  battingIndex, fieldingIndex, battingTeam, fieldingTeam, currentBatter, halfLabel, gameTeams, buildLiveState, batterLine, teamShort,
 } from './game.js';
 import { sendLive, endLive, stopLive, getLiveStatus, onLiveStatus } from './live.js';
 import {
@@ -834,6 +834,7 @@ function showBpPitcherDialog() {
 
 function renderTracker() {
   if (current.state.bp) { renderBpTracker(); return; }
+  if (current.game.live && current.state.teams.length > 1) { renderLiveTracker(); return; }
   const { state } = current;
   const bi = battingIndex(state);
   const bt = battingTeam(state);
@@ -869,7 +870,6 @@ function renderTracker() {
         <button data-act="outs" data-delta="1" aria-label="One more out" ${pending ? 'disabled' : ''}>+</button>
       </div>
     </div>
-    ${current.game.live && two ? liveBarHTML(state) : ''}
     <main class="tracker ${pending ? 'tree' : ''}">
       ${pending ? treeHTML() : `
       ${padGroup('Pitch', 'pitchType', { FB: 'Fastball', CB: 'Curveball' }, 2)}
@@ -886,28 +886,140 @@ function renderTracker() {
   app.onclick = (e) => { queue = queue.then(() => handleTrackerClick(e)).catch((err) => toast(`Error: ${esc(err.message)}`, 'error')); };
 }
 
-// Live games: runs for each team with − / +, and the bases (tap one to put a runner on or
-// take them off). Walks, home runs and the third out move them by themselves.
-function liveBarHTML(state) {
+// Live games: the same pads, with the batter in a tidier block, the inning as a chip (it and the
+// count open the inning & outs sheet), and runs and runners in a row above the bottom buttons.
+// A run is one tap on +; tapping a score opens the score sheet, which can also take runs away.
+function renderLiveTracker() {
+  const { state } = current;
   const bi = battingIndex(state);
-  const runs = (ti) => `
-    <div class="runs ${ti === bi ? 'batting' : ''}">
-      <span class="tname">${esc(state.teams[ti].name)}</span>
-      <span class="runs-step">
-        <button data-act="run" data-team="${ti}" data-delta="-1" aria-label="One run fewer for ${esc(state.teams[ti].name)}" ${state.score[ti] ? '' : 'disabled'}>−</button>
-        <b aria-label="${esc(state.teams[ti].name)} ${state.score[ti]} runs">${state.score[ti]}</b>
-        <button data-act="run" data-team="${ti}" data-delta="1" aria-label="One more run for ${esc(state.teams[ti].name)}">+</button>
-      </span>
+  const bt = battingTeam(state);
+  const ft = fieldingTeam(state);
+  const batter = currentBatter(state);
+  const onDeck = bt.lineup[(bt.slot + 1) % bt.lineup.length];
+  const pending = !!state.pending;
+  if (!pending) tree = { category: null, result: null };
+  const line = batterLine(state);
+  const chip = (ti) => `
+    <div class="chip ${ti === bi ? 'batting' : ''}">
+      <button class="chip-score" data-act="score-sheet" aria-label="${esc(state.teams[ti].name)} ${state.score[ti]} runs: change the score">
+        <span>${esc(teamShort(state.teams[ti].name))}</span><b>${state.score[ti]}</b></button>
+      <button class="chip-plus" data-act="run" data-team="${ti}" data-delta="1" aria-label="One more run for ${esc(state.teams[ti].name)}">+</button>
     </div>`;
   const base = (i, name) => `<button class="base b${i + 1} ${state.bases[i] ? 'on' : ''}" data-act="base" data-base="${i}"
     aria-label="${name} base: ${state.bases[i] ? 'runner' : 'empty'}" aria-pressed="${state.bases[i]}"><i></i></button>`;
-  return `
-    <div class="live-bar">
-      ${runs(0)}
+  app.classList.add('tracker-mode');
+  app.innerHTML = `
+    <header class="scorebar">
+      <button class="icon" data-act="menu" aria-label="Menu">☰</button>
+      <button class="count count-btn" data-act="fix" aria-label="Count ${state.balls} balls ${state.strikes} strikes, ${state.outs} out: change inning or outs">
+        <div class="count-num">${state.balls}<span>-</span>${state.strikes}</div>
+        <div class="count-dots"><span>B ${dots(state.balls, 3, 'ball')}</span><span>S ${dots(state.strikes, 2, 'strike')}</span><span>O ${dots(state.outs, 2, 'out')}</span></div>
+      </button>
+      <button class="inn-chip" data-act="fix" aria-label="Inning ${halfLabel(state)}: change inning or outs">${halfLabel(state)}</button>
+      ${badgeHTML(getSyncStatus(), true)}
+    </header>
+    <div class="who">
+      <div class="label">${esc(bt.name)} · batting ${bt.slot + 1}</div>
+      <div class="line1"><strong>${playerLabel(batter)}</strong>${line ? `<span class="muted"> · ${esc(line)}</span>` : ''}</div>
+      <div class="line2 muted">${ft.pitcher ? `P ${esc(ft.pitcher)} (${ft.pitcherPitches})` : `${state.pitchNumber} pitches`} · next ${playerLabel(onDeck)}</div>
+      <div class="last ${current.last?.paEnd ? 'pa-end' : ''}">${current.last?.html || '&nbsp;'}</div>
+    </div>
+    <main class="tracker ${pending ? 'tree' : ''}">
+      ${pending ? treeHTML() : `
+      ${padGroup('Pitch', 'pitchType', { FB: 'Fastball', CB: 'Curveball' }, 2)}
+      ${padGroup('Zone', 'zone', { IN: 'In', OUT: 'Out' }, 2)}
+      ${padGroup('Batter', 'action', { TAKE: 'Take', SWING: 'Swing', FOUL: 'Foul', IN_PLAY: 'In play' }, 4)}`}
+    </main>
+    <div class="liverow">
+      ${chip(0)}
       <div class="diamond">${base(1, 'Second')}${base(2, 'Third')}${base(0, 'First')}
         <button class="live-dot" data-act="live-status" aria-label="Live score status">${liveDotHTML()}</button></div>
-      ${runs(1)}
-    </div>`;
+      ${chip(1)}
+    </div>
+    <footer class="actions">
+      <button data-act="undo" ${activeEvents(current.events).length ? '' : 'disabled'}>↶ Undo</button>
+      <button data-act="next" ${pending ? 'disabled' : ''}>Next batter ›</button>
+      <button data-act="lineup">Lineup / Subs</button>
+      <button data-act="log">Log</button>
+    </footer>`;
+  app.onclick = (e) => { queue = queue.then(() => handleTrackerClick(e)).catch((err) => toast(`Error: ${esc(err.message)}`, 'error')); };
+}
+
+// Score sheet (tap a score): runs up or down for both teams.
+function showScoreSheet() {
+  const html = () => {
+    const s = current.state;
+    const bi = battingIndex(s);
+    return `
+      <h2>Score</h2>
+      <div class="runs2">${[0, 1].map((ti) => `
+        <div class="rt ${ti === bi ? 'batting' : ''}"><span>${esc(s.teams[ti].name)}</span>
+          <div class="st">
+            <button data-act="run" data-team="${ti}" data-delta="-1" aria-label="One run fewer for ${esc(s.teams[ti].name)}" ${s.score[ti] ? '' : 'disabled'}>−</button>
+            <b>${s.score[ti]}</b>
+            <button class="primary" data-act="run" data-team="${ti}" data-delta="1" aria-label="One more run for ${esc(s.teams[ti].name)}">+</button>
+          </div></div>`).join('')}
+      </div>
+      <p class="muted small">Walks with the bases loaded and home runs add runs by themselves.</p>
+      <div class="menu"><button data-act="close" class="primary">Done</button></div>`;
+  };
+  openDialog(html(), (act, btn, dlg) => {
+    if (act !== 'run') return;
+    queue = queue.then(async () => {
+      await changeRuns(Number(btn.dataset.team), Number(btn.dataset.delta));
+      dlg.innerHTML = html();
+      renderTracker();
+    }).catch((err) => toast(`Error: ${esc(err.message)}`, 'error'));
+  });
+}
+
+// Inning & outs sheet (tap the count or the inning).
+function showFixSheet() {
+  const html = () => {
+    const s = current.state;
+    const pending = !!s.pending;
+    return `
+      <h2>Inning & outs</h2>
+      ${pending ? '<p class="muted small">Choose the result of the ball in play first.</p>' : ''}
+      <div class="fixrow">
+        <div class="stepper" aria-label="Inning ${halfLabel(s)}">
+          <button data-act="half" data-delta="-1" aria-label="Previous half-inning" ${pending ? 'disabled' : ''}>−</button>
+          <span><small>INN</small>${halfLabel(s)}</span>
+          <button data-act="half" data-delta="1" aria-label="Next half-inning" ${pending ? 'disabled' : ''}>+</button>
+        </div>
+        <div class="stepper" aria-label="${s.outs} out">
+          <button data-act="outs" data-delta="-1" aria-label="One out fewer" ${pending || !s.outs ? 'disabled' : ''}>−</button>
+          <span><small>OUTS</small>${s.outs}</span>
+          <button data-act="outs" data-delta="1" aria-label="One more out" ${pending ? 'disabled' : ''}>+</button>
+        </div>
+      </div>
+      <p class="muted small">Outs, the next half-inning and the batter change by themselves after each play. Use these for anything else (caught stealing, pickoff, a correction).</p>
+      <div class="menu"><button data-act="close" class="primary">Done</button></div>`;
+  };
+  openDialog(html(), (act, btn, dlg) => {
+    if (act !== 'half' && act !== 'outs') return;
+    queue = queue.then(async () => {
+      const delta = Number(btn.dataset.delta);
+      if (act === 'half') await changeHalf(delta); else await changeOuts(delta);
+      dlg.innerHTML = html();
+      renderTracker();
+    }).catch((err) => toast(`Error: ${esc(err.message)}`, 'error'));
+  });
+}
+
+async function changeRuns(team, delta) {
+  await addEvent('score', { team, delta });
+  current.last = { html: `${delta > 0 ? 'Run for' : 'Took a run from'} ${esc(current.state.teams[team].name)} · ${scoreLine()}`, paEnd: false };
+}
+
+async function changeHalf(delta) {
+  await addEvent('half', { delta });
+  current.last = { html: `Now ${describeHalf()}`, paEnd: false };
+}
+
+async function changeOuts(delta) {
+  await addEvent('outs', { delta });
+  current.last = { html: `${delta > 0 ? 'Added' : 'Removed'} an out${halfEndNote()}`, paEnd: false };
 }
 
 function liveDotHTML(s = getLiveStatus()) {
@@ -962,19 +1074,17 @@ async function handleTrackerClick(e) {
   } else if (act === 'next') {
     showNextBatterDialog();
   } else if (act === 'half') {
-    await addEvent('half', { delta: Number(btn.dataset.delta) });
-    current.last = { html: `Now ${describeHalf()}`, paEnd: false };
+    await changeHalf(Number(btn.dataset.delta));
     renderTracker();
   } else if (act === 'outs') {
-    const delta = Number(btn.dataset.delta);
-    await addEvent('outs', { delta });
-    current.last = { html: `${delta > 0 ? 'Added' : 'Removed'} an out${halfEndNote()}`, paEnd: false };
+    await changeOuts(Number(btn.dataset.delta));
     renderTracker();
+  } else if (act === 'score-sheet') {
+    showScoreSheet();
+  } else if (act === 'fix') {
+    showFixSheet();
   } else if (act === 'run') {
-    const team = Number(btn.dataset.team);
-    const delta = Number(btn.dataset.delta);
-    await addEvent('score', { team, delta });
-    current.last = { html: `${delta > 0 ? 'Run for' : 'Took a run from'} ${esc(current.state.teams[team].name)} · ${scoreLine()}`, paEnd: false };
+    await changeRuns(Number(btn.dataset.team), Number(btn.dataset.delta));
     renderTracker();
   } else if (act === 'base') {
     const base = Number(btn.dataset.base);
@@ -1016,7 +1126,7 @@ async function handleTrackerClick(e) {
 }
 
 function scoreLine(state = current.state) {
-  return state.teams.map((t, i) => `${esc(t.name)} ${state.score[i]}`).join(' – ');
+  return state.teams.map((t, i) => `${esc(teamShort(t.name))} ${state.score[i]}`).join(' – ');
 }
 
 function describeHalf(state = current.state) {
