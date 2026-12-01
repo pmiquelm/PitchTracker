@@ -47,8 +47,10 @@ Script attached to the sheet receives the pitches and answers the dashboard.
 
 ### Live score on the stream (BaseballCam)
 
-Tick **Live score on the stream** on **New game** (or turn it on later from **☰**). The tracker then gets a bar with
-each team's **runs** (− / +) and the **bases**: tap a base to put a runner on or take them off. The app moves them
+Tick **Live score on the stream** on **New game** (or turn it on later from **☰**). The tracker then gets a row above
+the bottom buttons with each team's **runs** (**+** adds one; tap the score itself for a sheet that can also take one
+away) and the **bases**: tap a base to put a runner on or take them off. The inning sits beside the count; tap either
+to change the inning or the outs by hand. The app moves them
 itself when it's obvious: a walk, intentional walk, hit by pitch or catcher's interference forces runners along (and
 scores a run with the bases loaded), a home run scores everyone and empties the bases, and the third out clears them.
 Everything else (hits, steals, runs on outs) is a tap. **Undo** undoes these taps like any other.

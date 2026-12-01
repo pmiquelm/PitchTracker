@@ -46,14 +46,16 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
+  /* The header's green: iOS paints the strip behind the clock and battery with the page background
+     when the app doesn't draw under it, so it reads as part of the header instead of a dark band. */
+  background: var(--brand);
   color: var(--text);
   font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-#app { min-height: 100%; display: flex; flex-direction: column; }
+#app { min-height: 100%; display: flex; flex-direction: column; background: var(--bg); }
 #app.tracker-mode { height: 100vh; height: 100dvh; overflow: hidden; }
 .loading { padding: 2rem; text-align: center; color: var(--muted); }
 
@@ -263,7 +265,8 @@ fieldset.team h3 { font-size: 0.85rem; text-transform: uppercase; letter-spacing
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 0.5rem;
-  padding: 0.5rem 0.7rem calc(var(--safe-bottom) + 0.5rem);
+  /* Into the home-indicator area, but clear of the indicator itself. */
+  padding: 0.5rem 0.7rem max(0.5rem, calc(var(--safe-bottom) - 14px));
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
@@ -387,18 +390,40 @@ dialog h2 { margin: 0 0 0.6rem; font-size: 1.2rem; }
 label.check { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.8rem; background: var(--surface);
   border: 1px solid var(--line); border-radius: 10px; }
 label.check input { width: 1.4rem; height: 1.4rem; margin: 0.1rem 0 0; flex: none; accent-color: var(--accent); }
-.live-bar {
-  background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.3rem 0.6rem;
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.4rem;
-}
-.runs { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.runs .tname { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--muted);
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.runs.batting .tname { color: var(--accent); }
-.runs.batting .tname::before { content: '▶ '; }
-.runs-step { display: flex; align-items: center; gap: 0.2rem; }
-.runs-step b { min-width: 2rem; text-align: center; font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1; }
-.runs-step button { min-width: 40px; min-height: 40px; padding: 0; font-size: 1.3rem; }
+/* Live games (option B): count and inning open the inning & outs sheet, runs and runners sit above the
+   bottom buttons. */
+.scorebar .count-btn { background: transparent; border: none; color: inherit; padding: 0; min-height: 0; font: inherit; }
+.inn-chip { flex: none; min-height: 40px; padding: 0.3rem 0.6rem; border: none; border-radius: 10px;
+  background: rgba(255,255,255,0.14); color: inherit; font-weight: 800; font-size: 1.2rem; }
+.who { background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.45rem 0.9rem; }
+.who .label { font-size: 0.75rem; text-transform: uppercase; font-weight: 700; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .line1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .line1 strong { font-size: 1.25rem; }
+.who .line2 { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .last { margin-top: 0.2rem; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .last.pa-end { color: var(--accent); }
+.liverow { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.4rem;
+  padding: 0.35rem 0.7rem; background: var(--surface); border-top: 1px solid var(--line); }
+.chip { display: flex; align-items: stretch; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg); overflow: hidden; }
+.chip.batting { border-color: var(--accent); }
+.chip-score { flex: 1; min-width: 0; justify-content: space-between; gap: 0.3rem; border: none; border-radius: 0; background: transparent;
+  padding: 0 0.4rem 0 0.7rem; font-weight: 800; }
+.chip-score span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-score b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.chip-plus { flex: none; min-width: 44px; padding: 0; border: none; border-left: 1px solid var(--line); border-radius: 0; font-size: 1.4rem; }
+dialog .runs2 { display: grid; gap: 0.6rem; margin: 0.4rem 0 0.6rem; }
+dialog .rt { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-width: 0;
+  padding: 0.4rem 0.5rem 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 12px; }
+dialog .rt.batting { border-color: var(--accent); }
+dialog .rt > span { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog .rt.batting > span { color: var(--accent); }
+dialog .rt.batting > span::before { content: '▶ '; }
+dialog .st { display: flex; align-items: center; gap: 0.35rem; }
+dialog .st b { font-size: 2.2rem; min-width: 2.4rem; text-align: center; font-variant-numeric: tabular-nums; }
+dialog .st button { min-width: 52px; min-height: 52px; padding: 0; font-size: 1.6rem; }
+dialog .fixrow { display: flex; justify-content: space-around; gap: 0.8rem; margin: 0.6rem 0; flex-wrap: wrap; }
 .diamond { position: relative; width: 120px; height: 66px; }
 .diamond .base { position: absolute; width: 40px; height: 40px; min-height: 0; padding: 0; border: none; background: transparent; }
 .diamond .base i { display: block; width: 22px; height: 22px; margin: auto; transform: rotate(45deg);
@@ -412,6 +437,6 @@ label.check input { width: 1.4rem; height: 1.4rem; margin: 0.1rem 0 0; flex: non
 .live-dot .ok { color: #d1372b; }
 .live-dot .warn { color: var(--outcome); }
 @media (max-height: 600px) {
-  .live-bar { padding: 0.15rem 0.6rem; }
-  .runs-step button { min-width: 36px; min-height: 36px; }
+  .liverow { padding: 0.15rem 0.6rem; }
+  .chip { min-height: 42px; }
 }

@@ -426,7 +426,7 @@ const OUT = process.argv[2];
   await L.fill('input[name=t0_name0]', 'Lopez'); await L.fill('input[name=t0_name1]', 'Smith'); await L.fill('input[name=t0_name2]', 'Jones');
   await L.check('input[name=live]');
   await L.screenshot({ path: OUT + '/20-live-setup.png' });
-  await L.getByText('Start game').click(); await L.waitForSelector('.live-bar');
+  await L.getByText('Start game').click(); await L.waitForSelector('.liverow');
   const lastLive = async (pred) => { for (let i = 0; i < 50; i++) { const s = lives.at(-1); if (s && pred(s)) return s; await L.waitForTimeout(100); } throw new Error('live state never matched: ' + JSON.stringify(lives.at(-1))); };
   await lastLive(s => s.gameId === '2026-11-30-LIVE' && s.batter.name === 'Lopez');
   const lp = async (t, z, a) => { for (const v of [t, z, a]) await L.click(`[data-act=pad][data-value=${v}]`); };
@@ -436,11 +436,25 @@ const OUT = process.argv[2];
   await L.waitForSelector('.base.b1.on');
   // Tap second and third: runners there too; a run for the home team, then one taken back
   await L.click('.base.b2'); await L.click('.base.b3');
-  await L.click('[data-act=run][data-team="1"][data-delta="1"]'); await L.click('[data-act=run][data-team="1"][data-delta="1"]');
-  await L.click('[data-act=run][data-team="1"][data-delta="-1"]');
+  await L.click('.liverow [data-act=run][data-team="1"]'); await L.click('.liverow [data-act=run][data-team="1"]');
+  // Tapping a score opens the score sheet, which can also take a run away
+  await L.click('.chip-score >> nth=1'); await L.waitForSelector('dialog .runs2');
+  assert.equal(await L.textContent('dialog .rt:nth-child(2) .st b'), '2');
+  await L.screenshot({ path: OUT + '/22-live-score-sheet.png' });
+  await L.click('dialog [data-act=run][data-team="1"][data-delta="-1"]');
+  await L.waitForFunction(() => document.querySelector('dialog .rt:nth-child(2) .st b')?.textContent === '1');
+  await L.click('dialog [data-act=close]');
+  assert.match(await L.textContent('.chip-score >> nth=1'), /1/);
+  // The inning chip opens inning & outs: an out added by hand, then taken back
+  await L.click('.inn-chip'); await L.waitForSelector('dialog .fixrow');
+  await L.click('dialog [data-act=outs][data-delta="1"]');
+  await L.waitForFunction(() => /OUTS2/.test(document.querySelector('dialog .fixrow')?.textContent.replace(/\s/g, '')));
+  await L.click('dialog [data-act=outs][data-delta="-1"]');
+  await L.waitForFunction(() => /OUTS1/.test(document.querySelector('dialog .fixrow')?.textContent.replace(/\s/g, '')));
+  await L.click('dialog [data-act=close]');
   await lp('CB', 'OUT', 'TAKE');
   let st = await lastLive(s => s.balls === 1);
-  assert.deepEqual([st.bases, st.home.runs, st.away.runs, st.home.short, st.outs, st.pitcher, st.batter.name], [[true, true, true], 1, 0, 'BC', 1, { name: 'Garcia', pitches: 8 }, 'Jones']);
+  assert.deepEqual([st.bases, st.home.runs, st.away.runs, st.home.short, st.outs, st.pitcher, st.batter.name], [[true, true, true], 1, 0, 'CAP', 1, { name: 'Garcia', pitches: 8 }, 'Jones']);
   await L.waitForSelector('.live-dot .ok');
   await L.screenshot({ path: OUT + '/21-live-tracker.png' });
   // Undo takes the ball back, in the graphic too
@@ -462,7 +476,8 @@ const OUT = process.argv[2];
   // Turning live off from the menu tells the camera, and hides the bar
   await L.click('[data-act=menu]'); await L.click('dialog [data-act=live-toggle]');
   await lastLive(s => s.off === true);
-  assert.equal(await L.locator('.live-bar').count(), 0);
+  assert.equal(await L.locator('.liverow').count(), 0);
+  await L.waitForSelector('.batter-bar'); // back to the normal tracker
   await liveCtx.close();
   // ---- Declining a link: not connected, and not asked again at every launch
   const wary = await browser.newContext({ ...devices['iPhone 14'] });

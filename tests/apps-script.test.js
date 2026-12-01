@@ -52,10 +52,12 @@ function load(sheets = {}) {
   const props = new Map([['TOKEN', 'tok']]);
   const cache = new Map();
   let uuids = 0;
+  let sleeps = 0;
+  let onSleep = null;
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k), setProperty: (k, v) => props.set(k, v) }) },
-    Utilities: { getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00' },
+    Utilities: { sleep: () => { sleeps += 1; if (onSleep) onSleep(); }, getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00' },
     Logger: { log() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
@@ -66,7 +68,8 @@ function load(sheets = {}) {
     this.api = { setup, doPost, doGet, HEADERS, PA_HEADERS, youtubeId, scoresheetUrl, columnLetter, pbpVideoFormula,
       videoToolGames, videoToolEvents, saveVideoLink, setVideoTime };`, ctx);
   const { HEADERS, PA_HEADERS, ...fns } = ctx.api;
-  return { ss, props, ...fns, HEADERS: [...HEADERS], PA_HEADERS: [...PA_HEADERS] }; // copied out of the sandbox for deepEqual
+  return { ss, props, ...fns, HEADERS: [...HEADERS], PA_HEADERS: [...PA_HEADERS], // copied out of the sandbox for deepEqual
+    sleeps: () => sleeps, onSleep: (fn) => { onSleep = fn; } };
 }
 
 const post = (api, body) => api.doPost({ postData: { contents: JSON.stringify({ token: 'tok', ...body }) } });
@@ -76,9 +79,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 11);
+  assert.equal(api.doGet().version, 12);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 11, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 12, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -196,7 +199,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 11);
+  assert.equal(res.version, 12);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -420,7 +423,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 11]);
+  assert.deepEqual([a.ok, a.version], [true, 12]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -530,4 +533,29 @@ test('live score: written with the token to the cache, read with the viewer key,
   assert.equal(post(api, { action: 'live', state: { big: 'x'.repeat(9000) } }).ok, false);
   // Nothing was written to the sheet
   assert.equal(api.ss.getSheetByName('Pitches').cells.length, 1);
+});
+
+test('live score: the camera can wait for the next state instead of asking again', () => {
+  const api = load();
+  api.setup();
+  const key = post(api, { action: 'viewerKey' }).key;
+  const read = (extra) => api.doPost({ postData: { contents: JSON.stringify({ action: 'liveState', key, ...extra }) } });
+  post(api, { action: 'live', state: { gameKey: 'g', sentAt: 1, balls: 0 } });
+  const first = read({});
+  assert.equal(api.sleeps(), 0, 'no wait without since/wait');
+  // Nothing newer: held for the whole wait (25 s at most), then the same state again
+  const same = read({ since: first.live.receivedAt, wait: 60 });
+  assert.equal(same.live.balls, 0);
+  assert.equal(api.sleeps(), 125);
+  // A newer state arriving while it waits is answered at once
+  let n = 0;
+  api.onSleep(() => { if (++n === 3) post(api, { action: 'live', state: { gameKey: 'g', sentAt: 2, balls: 1 } }); });
+  const before = api.sleeps();
+  const next = read({ since: first.live.receivedAt, wait: 20 });
+  assert.equal(next.live.balls, 1);
+  assert.ok(api.sleeps() - before <= 4, `answered right after the new state (${api.sleeps() - before} checks)`);
+  // A newer state already there: no wait at all
+  const b2 = api.sleeps();
+  assert.equal(read({ since: 0, wait: 20 }).live.balls, 1);
+  assert.equal(api.sleeps(), b2);
 });
