@@ -924,7 +924,7 @@ function renderLiveTracker() {
       <div class="line2 muted">${ft.pitcher ? `P ${esc(ft.pitcher)} (${ft.pitcherPitches})` : `${state.pitchNumber} pitches`} · next ${playerLabel(onDeck)}</div>
       <div class="last ${current.last?.paEnd ? 'pa-end' : ''}">${current.last?.html || '&nbsp;'}</div>
     </div>
-    <main class="tracker ${pending ? 'tree' : ''}">
+    <main class="tracker live-pads ${pending ? 'tree' : ''}">
       ${pending ? treeHTML() : `
       ${padGroup('Pitch', 'pitchType', { FB: 'Fastball', CB: 'Curveball' }, 2)}
       ${padGroup('Zone', 'zone', { IN: 'In', OUT: 'Out' }, 2)}

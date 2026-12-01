@@ -408,11 +408,13 @@ label.check input { width: 1.4rem; height: 1.4rem; margin: 0.1rem 0 0; flex: non
 .chip { display: flex; align-items: stretch; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--bg); overflow: hidden; }
 .chip.batting { border-color: var(--accent); }
-.chip-score { flex: 1; min-width: 0; justify-content: space-between; gap: 0.3rem; border: none; border-radius: 0; background: transparent;
-  padding: 0 0.4rem 0 0.7rem; font-weight: 800; }
-.chip-score span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip-score b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-.chip-plus { flex: none; min-width: 44px; padding: 0; border: none; border-left: 1px solid var(--line); border-radius: 0; font-size: 1.4rem; }
+.chip-score { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 0; border: none; border-radius: 0;
+  background: transparent; padding: 0.15rem 0.3rem; line-height: 1.1; }
+.chip-score span { max-width: 100%; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.04em; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.batting .chip-score span { color: var(--accent); }
+.chip-score b { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chip-plus { flex: none; min-width: 42px; padding: 0; border: none; border-left: 1px solid var(--line); border-radius: 0; font-size: 1.4rem; }
 dialog .runs2 { display: grid; gap: 0.6rem; margin: 0.4rem 0 0.6rem; }
 dialog .rt { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-width: 0;
   padding: 0.4rem 0.5rem 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 12px; }
@@ -436,7 +438,21 @@ dialog .fixrow { display: flex; justify-content: space-around; gap: 0.8rem; marg
   padding: 0; border: none; background: transparent; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); }
 .live-dot .ok { color: #d1372b; }
 .live-dot .warn { color: var(--outcome); }
-@media (max-height: 600px) {
+@media (max-height: 720px) {
   .liverow { padding: 0.15rem 0.6rem; }
   .chip { min-height: 42px; }
+  .who { padding: 0.3rem 0.9rem; }
+  .who .line1 strong { font-size: 1.1rem; }
+  .live-pads:not(.tree) .group h3 { display: none; } /* the pad colours say which group is which */
+}
+@media (max-width: 360px) {
+  .liverow { gap: 0.25rem; padding-left: 0.4rem; padding-right: 0.4rem; }
+  .liverow .diamond { width: 100px; transform: scale(0.85); margin: 0 -8px; }
+  .liverow .diamond .b2 { left: 30px; } .liverow .diamond .b3 { left: 0; } .liverow .diamond .b1 { left: 60px; }
+  .chip-score span { letter-spacing: 0; }
+  .chip-plus { min-width: 36px; }
+  .scorebar { gap: 0.3rem; padding-left: 0.4rem; padding-right: 0.5rem; }
+  .scorebar .count { gap: 0.4rem; }
+  .count-num { font-size: 2.1rem; }
+  .inn-chip { padding: 0.3rem 0.4rem; font-size: 1.05rem; }
 }
