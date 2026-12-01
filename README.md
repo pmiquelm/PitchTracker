@@ -47,21 +47,32 @@ Script attached to the sheet receives the pitches and answers the dashboard.
 
 ### Live score on the stream (BaseballCam)
 
-Tick **Live score on the stream** on **New game** (or turn it on later from **☰**). The tracker then gets a row above
-the bottom buttons with each team's **runs** (**+** adds one; tap the score itself for a sheet that can also take one
-away) and the **bases**: tap a base to put a runner on or take them off. The inning sits beside the count; tap either
-to change the inning or the outs by hand. The app moves them
-itself when it's obvious: a walk, intentional walk, hit by pitch or catcher's interference forces runners along (and
-scores a run with the bases loaded), a home run scores everyone and empties the bases, and the third out clears them.
-Everything else (hits, steals, runs on outs) is a tap. **Undo** undoes these taps like any other.
+Tick **Live score on the stream** on **New game** (or turn it on later from **☰**). A live game's tracker is laid
+out for it:
+
+- **Runs and runners** sit in a row above the bottom buttons: **+** adds a run, tapping a team's score opens a sheet
+  that can also take one away, and tapping a base puts a runner on or takes them off.
+- **Inning and outs** change by themselves after each play; the inning sits beside the count, and tapping either
+  opens a sheet to change them by hand (caught stealing, pickoff, a correction).
+- **Runners move by themselves when it's obvious:** a walk, intentional walk, hit by pitch or catcher's interference
+  forces runners along (and scores a run with the bases loaded), a home run scores everyone and empties the bases,
+  and the third out clears them. Everything else (hits, steals, runs on outs) is a tap. **Undo** undoes these like
+  anything else.
 
 After every tap the whole situation goes to the sheet script: score, inning, outs, count, runners, the pitcher and
-their pitch count, the batter and what they've done so far (`0-1, Strikeout`, then `1-2, K, 1B`). The script keeps it
-in its cache, not in the sheet, and the camera phone running BaseballCam reads it with the **dashboard link** (Settings
-› Live score there) and draws it on the stream. It's separate from the pitch upload: pitches are saved and uploaded
-exactly as before, and if a live message fails, the next tap sends the newest state anyway. **● LIVE** under the bases
-turns red once the sheet script has the latest state (the camera picks it up from there), and **LIVE ⚠** says it couldn't be sent (tap it for why). Runs and
-runners are kept on the phone with the game, not written to the sheet.
+their pitch count, the batter and what they've done so far (`0-1, Strikeout`, then `1-2, K, 1B`), and each team's
+short name (the first three letters of the last word: *Berlin Skylarks* → SKY). The script keeps it in its cache,
+not in the sheet. The camera phone running BaseballCam (Settings › Live score there, with the **team dashboard
+link**) keeps a request open to the script, which answers as soon as a newer state arrives, and draws it on the
+stream, usually 1–3 s after the tap.
+
+It's separate from the pitch upload: pitches are saved and uploaded exactly as before, and if a live message fails,
+the next tap (or a retry a few seconds later) sends the newest state anyway. **● LIVE** under the bases turns red
+once the script has the latest state, and **LIVE ⚠** says it couldn't be sent (tap it for why). Runs and runners are
+kept on the phone with the game, not written to the sheet. The whole design is in the guide:
+[4.8](docs/HOW-IT-WORKS.md#48-live-score-runs-runners-and-the-batters-line),
+[6.7](docs/HOW-IT-WORKS.md#67-sending-the-live-score), [12.4](docs/HOW-IT-WORKS.md#124-the-live-game-layout) and
+section 7.
 
 ### How your data is kept safe
 

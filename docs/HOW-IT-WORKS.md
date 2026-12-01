@@ -393,6 +393,9 @@ The state is one small object ([`initialState`](../js/game.js#L153)):
 | `pitchNumber` | Pitches already thrown in the game | 0 |
 | `pending` | Set after a ball in play, until its outcome is chosen | none |
 | `lastPaEnd`, `lastHalfEnd` | Whether the previous event ended an at-bat / a half-inning | none |
+| `score` | Runs per team (live score, 4.8) | 0, 0 |
+| `bases` | Runners on `[first, second, third]` (live score, 4.8) | all empty |
+| `paLog` | `{team, name, result}` for every finished plate appearance with a result, for the batter's line (4.8) | empty |
 
 The **batting team** is team 0 in the top and team 1 in the bottom; the **fielding team** is the other one, and *its* pitcher is the one on the mound ([`battingIndex` / `fieldingIndex`](../js/game.js#L176)). Each team keeps its own place in its batting order across innings.
 
@@ -409,6 +412,8 @@ The **batting team** is team 0 in the top and team 1 in the bottom; the **fieldi
 | `half` | [294](../js/game.js#L294) | The inning − / + buttons: one half-inning back or forward. Outs go to 0 |
 | `outs` | [298](../js/game.js#L298) | The outs − / + buttons, for outs that aren't the batter's (caught stealing, pickoff, a runner doubled off…) |
 | `inning` | [302](../js/game.js#L302) | Old games only: inning + 1 or − 1 |
+| `score` | | Live score: a run added or taken away by hand for one team (never below 0) |
+| `base` | | Live score: puts a runner on, or takes them off, one base |
 
 **The third out** ([`addOuts`](../js/game.js#L233)) ends the half-inning by itself: outs go back to 0 and the other team bats (after the bottom, the inning goes up). If it happens in the middle of an at-bat (caught stealing for the third out), that batter's count is wiped and he leads off next inning with a new plate appearance number, which is the baseball rule.
 
@@ -485,6 +490,24 @@ Then **where the ball went**: LF, CF, RF, 3B, SS, 2B, P, C, 1B laid out roughly 
 The outs per play are the usual case. Anything else (a fielder's choice where nobody is out, a triple play, a runner thrown out on a hit) is fixed with the outs − / + buttons, which never touch the batter.
 
 **Next batter ›** asks why ([`showNextBatterDialog`](../js/app.js#L720)): *Hit by pitch*, *Intentional walk*, *Catcher's interference*, *Out by rule* (adds an out) each record a plate appearance with that result. *Other / correction* just moves on and records nothing, like the button used to.
+
+### 4.8 Live score: runs, runners and the batter's line
+
+A game marked **live** (a tick on New game, or ☰ later) also keeps the score and the runners, for the camera's stream graphic ([BaseballCam](https://github.com/pmiquelm/BaseballCam)). They're ordinary events (`score`, `base`), so they're saved before the screen moves on, survive a restart, and **Undo** takes them back like anything else. They never go to the sheet: only the live score uses them.
+
+Most of it is typed by the scorer: a run with **+**, a runner by tapping a base. `reduce` does the cases that need no judgement:
+
+| What happened | Runners and runs |
+|---|---|
+| Walk (ball four), intentional walk, hit by pitch, catcher's interference | The batter takes first and only **forced** runners move up ([`forceAdvance`](../js/game.js)): a runner on second stays put if first was empty. With the bases loaded, a run scores |
+| Home run | Everyone on base scores, plus the batter; the bases empty ([`homeRun`](../js/game.js)) |
+| Third out, or the inning moved by hand | The bases empty ([`stepHalf`](../js/game.js)) |
+
+Hits, steals, wild pitches and runs on outs aren't guessed: where runners go on a single depends on what you saw.
+
+**The batter's line** ([`batterLine`](../js/game.js)) is what the batter at the plate has done so far in this game, worked out from `paLog`: hits, a dash, at-bats, then the results. After one plate appearance it's in words (`0-1, Strikeout`), after more in short codes (`1-2, K, 1B`). Walks, hit by pitch, catcher's interference and sacrifices aren't at-bats. Before their first plate appearance it's empty.
+
+**What goes to the camera** ([`buildLiveState`](../js/game.js)) is everything the graphic shows, ready to draw: each team's name, a short name and runs, inning and half, outs, balls, strikes, runners, the pitcher and their pitch count, the batter, their number and line, and `changedAt` (when the last event was tapped). The short name is the name itself if it's 4 letters or fewer, otherwise the first three letters of the last word with at least two letters ([`teamShort`](../js/game.js)): *Berlin Skylarks* → SKY, *Berlin Flamingos* → FLA. Initials would make clubs from the same city look alike. How it travels: 6.7 (the sending) and 7 (the script's side).
 
 ---
 
@@ -624,6 +647,18 @@ Any change in sync status updates every badge on screen, and the open dialog, ri
 ### 6.6 Leaving a game with pending pitches
 
 **☰ → Exit to games list** warns you if anything is pending ([line 903](../js/app.js#L903)). It's only a warning: pending pitches stay safe on the phone and upload whenever the app is next open with signal, whichever screen it's on.
+
+### 6.7 Sending the live score
+
+[`js/live.js`](../js/live.js) sends a live game's state to the script after every change ([`pushLive`](../js/app.js) runs at the end of every `addEvent`, after an undo, and when a live game is opened). It's separate from the upload above, and built for the opposite goal: **only the newest state matters**, and losing one is harmless.
+
+- At most one request at a time. A state that comes in meanwhile replaces whatever was waiting.
+- A failed request is retried after 4 s, with whatever is newest by then; going back online retries at once.
+- Every 60 s while a live game is open, the last state is sent again, so the camera knows the scorer is still there and the state survives the script cache being cleared.
+- Turning live off sends one last state with `off: true` (the camera takes the graphic down), then stops. Leaving the game just stops: the camera keeps the last situation.
+- **● LIVE** under the bases turns red once the script has the latest state; **LIVE ⚠** says the last one failed (tap it for why). A script older than version 11 answers like an empty upload (`No rows`), which shows as *the sheet script is out of date*.
+
+None of this touches the pitch upload or its pending count: a live message never makes a pitch less safe.
 
 ---
 
@@ -1065,13 +1100,16 @@ Your data isn't in the service worker's cache. It's in IndexedDB (section 5), wh
 | Screen | Function | What's on it |
 |---|---|---|
 | Home | [`showHome`](../js/app.js#L120) | *Install on this phone* with **Copy setup link** (in Safari), *Connect to the team sheet* with **Paste & connect** (if not connected), New game, list of games, Settings, Import backup |
-| New game | [`showSetup`](../js/app.js#L332) | Game ID; roster status and **↻ Rosters**; for the away and home teams: roster choice and **Pick starting 9**, name, starting pitcher, 9 lineup rows (3.2.1) |
+| New game | [`showSetup`](../js/app.js#L332) | Game ID; roster status and **↻ Rosters**; **Live score on the stream** (only when connected, 4.8); for the away and home teams: roster choice and **Pick starting 9**, name, starting pitcher, 9 lineup rows (3.2.1) |
 | New live BP | [`showBpSetup`](../js/app.js) | Session ID; roster status and **↻ Rosters**; the team's roster, name and pitcher (3.2.2) |
 | Live BP tracker | [`renderBpTracker`](../js/app.js) | Count with ball/strike dots; *Live BP · team*, the batter, PA number, *Last:* line, pitcher and pitch counts; pads, the outcome tree, or **Who's up?**; Undo / End AB / Batter / Pitcher / Log |
 | Tracker | [`renderTracker`](../js/app.js#L574) | Menu, count with ball/strike/out dots, compact sync badge; batter bar with half-inning and batting team, the batter, PA number, inning − / +, a two-line *Last:* line, on deck and pitcher, outs − / +; three pad groups, or the outcome decision tree after a ball in play; Undo / Next batter (asks why) / Lineup / Log |
+| Live game tracker | [`renderLiveTracker`](../js/app.js) | Menu, count with dots, the inning as a chip (count and chip open **Inning & outs**), compact sync badge; one batter block (team and slot, the batter and their line, pitcher and pitch count, next batter, a one-line *Last:*); the pads or the outcome tree; a row with each team's short name and runs (**+**; tap the score for the **Score** sheet with − and +), the bases (tap to toggle) and **● LIVE**; Undo / Next batter / Lineup / Log (12.4) |
+| Score sheet | [`showScoreSheet`](../js/app.js) | Each team on its own row with − / runs / +; the batting team marked |
+| Inning & outs | [`showFixSheet`](../js/app.js) | Half-inning − / + and outs − / +, disabled while a ball-in-play result is owed |
 | Lineup / Subs | [`showLineupDialog`](../js/app.js#L787) | Both teams, batting team first: all slots editable (a changed name is a substitution), current-batter selector, each team's pitcher; the game's roster suggested as you type |
 | Log | [`showLogDialog`](../js/app.js#L850) | Every plate appearance, newest first, with half-inning, team, each pitch and its result |
-| Menu | [`showMenu`](../js/app.js#L877) | Pending count, Back up, Export pitches / plate appearances (CSV), Sync now, Exit |
+| Menu | [`showMenu`](../js/app.js#L877) | Pending count, Back up, Export pitches / plate appearances (CSV), Sync now, turn the live score on or off (games, not BP), Exit |
 | Settings | [`showSettings`](../js/app.js#L911) | Sheet address, token, your name, Test connection, Share setup link and QR code, Team dashboard (share link, QR code, open, replace the link), Use a setup link, Status (including *App version* and *Opened at*) |
 
 ### 12.2 How screens are drawn
@@ -1092,12 +1130,21 @@ All in [`css/app.css`](../css/app.css):
 
 - **Fills the screen exactly.** On the tracker, the page is locked to the screen height (`100dvh`, [line 57](../css/app.css#L57)) and the pads grow or shrink to fit, so nothing ever scrolls during a game, from an iPhone SE to an iPad. The *Batter* group gets twice the height of the others on phones, because it has two rows of pads.
 - **iPad.** In landscape the three groups sit side by side; in portrait the four batter pads go in one row.
-- **Notch and home bar.** `env(safe-area-inset-*)` ([line 20](../css/app.css#L20)) keeps content clear of the notch and the swipe bar.
+- **Notch and home bar.** `env(safe-area-inset-*)` ([line 20](../css/app.css#L20)) keeps content clear of the notch and the swipe bar. The bottom buttons come down into the home-bar area but stop short of the bar itself. Behind the app the page is the header's green, so when iOS draws its own status bar (clock, battery) over the page background, the strip reads as part of the header.
 - **No accidental zoom.** Buttons use `touch-action: manipulation`, which turns off double-tap-to-zoom, and inputs use 17 px text, because iOS zooms into any input smaller than 16 px.
 - **A header that always fits.** The top bar holds only the menu, the count and the compact badge. The inning control sits on the batter line instead. An earlier layout put the inning there too, and on a normal-width iPhone the count ran into the **+** button.
 - **A steady *Last:* line.** It wraps onto a second line rather than being cut off, and always takes exactly two lines, so the pads don't move between pitches.
 - **Colour per group** (blue pitch, purple zone, green batter) so you can find the right row without reading. A selected pad fills with its colour.
 - **Dark mode** follows the phone's setting.
+
+### 12.4 The live game layout
+
+A live game needs the score and the runners on screen as well, and the first version simply added a bar for them: the inning and the outs appeared twice, team names three times, and the pads got squeezed. The live tracker ([`renderLiveTracker`](../js/app.js)) is laid out on its own instead (normal games are unchanged):
+
+- **Header:** the count and its dots, and the inning as a chip. The inning and outs change by themselves after every play, so their − / + buttons moved behind a tap (on the count or the chip) into the **Inning & outs** sheet.
+- **One batter block:** team and slot, the batter with their line so far, pitcher and next batter, and a one-line *Last:* (cut off with … if long, so the pads never move).
+- **Runs and runners by the thumb**, above the bottom buttons: a run is the most common live tap, so **+** is one tap. The score itself opens the **Score** sheet, which can also take a run away (rows stacked, so − of one team is never next to + of the other). Each box shows the short name small above the runs, so it fits a 375 pt wide iPhone.
+- **Small screens:** up to 720 pt tall, the PITCH / ZONE / BATTER labels are left out in live games (the colours say which is which); up to 360 pt wide (iPhone SE), the diamond and the header shrink.
 
 ---
 
@@ -1282,6 +1329,8 @@ off.
 | The dashboard says the sheet's script is older than it | `Code.gs` before version 8 is deployed | Yes. Deploy the new script (17) |
 | A video won't play in the dashboard | YouTube can't load, or the owner blocks embedding | Yes. The page links to the video on YouTube |
 | A plate appearance has no ▶, or *Follow the video* skips it | It has no video time, or its time is marked ⚠ (7.7) | Yes. Stamp it in **Video timestamps** |
+| **LIVE ⚠** in a live game | The last live score message failed (no signal, old script); retried every 4 s with the newest state (6.7) | Yes: pitches upload separately, as always |
+| The camera shows an old score | The scorer's phone has no signal or is locked; the camera keeps the last situation and drops it after 45 minutes without news | Yes |
 | *Error: Script error.* when pressing Share | Came from Safari's own scripts, not the app; now hidden (12.2) | Yes |
 
 ---
@@ -1294,7 +1343,7 @@ off.
 | Foul tip caught for strike three | Record as **Swing** (it counts as a swinging strike) | Fine as is, or add a pad |
 | Outs per play are the usual case | A double play is 2, a fielder's choice 1, an error 0 | Fix the unusual ones with outs − / + |
 | Dropped third strike, batter safe | Counted as a strikeout and an out | Tap outs − |
-| Runners and runs | Not tracked: no base state or score | Add a runners diamond and RBI/runs later |
+| Runners and runs | Only in live games, for the stream graphic (4.8): typed by the scorer except walks, home runs and the third out. Not in the sheet | Columns in the sheet, and RBIs, if the stats ever need them |
 | Only two pitch types | FB / CB | Add pads; the rest of the code is already generic |
 | Zone is in/out only | No location detail | A 3×3 grid would fit the same model |
 | No deleting games on the phone | Old games stay in the list | Add an archive or delete (only for fully uploaded games) |
@@ -1359,6 +1408,7 @@ From [`CLAUDE.md`](../CLAUDE.md):
 | [`js/game.js`](../js/game.js) | 519 | Baseball rules, the sheet rows, game dates (4); also used by the dashboard |
 | [`js/db.js`](../js/db.js) | 117 | Phone storage (5) |
 | [`js/sync.js`](../js/sync.js) | 153 | Uploads, Test connection, rosters, the viewer key (6) |
+| [`js/live.js`](../js/live.js) | 131 | Sends a live game's state to the script for the camera's graphic (6.7) |
 | [`js/roster.js`](../js/roster.js) | 38 | Roster clean-up and matching |
 | [`js/backup.js`](../js/backup.js) | 80 | Backup, import, CSV (10) |
 | [`js/connect.js`](../js/connect.js) | 134 | Setup and dashboard links, validation, sheet code (8, 9.2); also used by the dashboard |
@@ -1510,6 +1560,8 @@ A failed deploy is safe: either nothing changed in Google, or the new code is li
 | **Idempotent** | Doing it twice equals doing it once (2.11) |
 | **IndexedDB** | The database built into every browser (2.5) |
 | **Index (database)** | A pre-sorted lookup for fast searches (5.2) |
+| **Live game** | A game whose score and runners are kept and sent to BaseballCam's stream graphic (4.8) |
+| **Long polling** | A request the server holds open until there's news, instead of being asked over and over (7) |
 | **Manifest** | The file describing an installable web app (2.7) |
 | **Origin** | Scheme + host + port; the browser's unit of separation (2.9) |
 | **PA** | Plate appearance |
