@@ -178,6 +178,12 @@ test('plate appearance rows', () => {
   const hit = outcomePaRow(game2, pend, { category: 'error', result: 'E_FLY', fielder: 'LF' }, { id: 'o', createdAt: 0 });
   assert.deepEqual([hit.result, hit.result_label, hit.category, hit.batted_ball, hit.fielder, hit.pitches, hit.balls, hit.batter],
     ['E_FLY', 'Error on a fly', 'error', 'fly', 'LF', 2, 1, 'A1']);
+  const single = outcomePaRow(game2, pend, { category: 'hit', result: '1B', battedBall: 'line', fielder: 'CF' }, { id: 'o', createdAt: 0 });
+  assert.deepEqual([single.result, single.category, single.batted_ball, single.fielder], ['1B', 'hit', 'line', 'CF']);
+  // Only a hit takes the asked batted ball, and only a known one; older hits without one stay blank.
+  assert.equal(outcomePaRow(game2, pend, { category: 'hit', result: 'HR', battedBall: 'bogus' }, { id: 'o', createdAt: 0 }).batted_ball, '');
+  assert.equal(outcomePaRow(game2, pend, { category: 'hit', result: '2B' }, { id: 'o', createdAt: 0 }).batted_ball, '');
+  assert.equal(outcomePaRow(game2, pend, { category: 'out', result: 'GO', battedBall: 'fly' }, { id: 'o', createdAt: 0 }).batted_ball, 'ground');
   assert.equal(nextBatterPaRow(game2, pend, 'other', { id: 'n', createdAt: 0 }), null);
   assert.equal(nextBatterPaRow(game2, pend, 'HBP', { id: 'n', createdAt: 0 }).category, 'hbp');
   for (const row of [kRow, hit]) assert.deepEqual(Object.keys(row).sort(), PA_COLUMNS.filter((c) => c !== 'recorded_by').sort());

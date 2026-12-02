@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import {
-  PITCH_TYPES, ACTIONS, RESULT_LABELS, PA_END_LABELS, PA_RESULTS, OUTCOME_TREE, NEXT_BATTER_REASONS, BP_NEXT_REASONS, isBp,
+  PITCH_TYPES, ACTIONS, RESULT_LABELS, PA_END_LABELS, PA_RESULTS, OUTCOME_TREE, BATTED_BALLS, NEXT_BATTER_REASONS, BP_NEXT_REASONS, isBp,
   gameDate, localDate,
   replay, buildPitchRow, pitchPaRow, outcomePaRow, nextBatterPaRow, activeEvents,
   battingIndex, fieldingIndex, battingTeam, fieldingTeam, currentBatter, halfLabel, gameTeams, buildLiveState, batterLine, teamShort,
@@ -19,7 +19,8 @@ const LINEUP_SIZE = 9;
 
 let current = null; // { game, events, state }
 let sel = { pitchType: null, zone: null, action: null };
-let tree = { category: null, result: null }; // ball-in-play decision tree progress
+const NO_TREE = Object.freeze({ category: null, result: null, battedBall: null });
+let tree = NO_TREE; // ball-in-play decision tree progress
 let picking = false; // live BP: changing the batter in the middle of an at-bat
 let persistence = 'unknown';
 let settingsCache = {}; // { url, token, recorder, deviceId, appliedLink }
@@ -605,7 +606,7 @@ async function showTracker(key) {
   // Leave a history entry so Android's Back button comes back here (see popstate in boot).
   if (!history.state?.tracker) history.pushState({ tracker: true }, '', location.href);
   sel = { pitchType: null, zone: null, action: null };
-  tree = { category: null, result: null };
+  tree = NO_TREE;
   picking = false;
   renderTracker();
   pushLive();
@@ -684,8 +685,12 @@ function padGroup(title, group, options, cols) {
 
 const teamLabel = (state, i) => esc(state.teams[i].name || (i ? 'Home' : 'Away'));
 
-// The ball-in-play decision tree: category → detail → fielder. The pitch is already
-// saved; the outcome is saved as its own event once the last choice is made.
+// What the outcome so far reads as, for the tree's title: "Single", "Single · Line drive".
+const treeSoFar = () => [PA_RESULTS[tree.result].label, BATTED_BALLS[tree.battedBall]].filter(Boolean).join(' · ');
+const needsBattedBall = () => !!(OUTCOME_TREE[tree.category]?.askBattedBall && !tree.battedBall);
+
+// The ball-in-play decision tree: category → detail → (for hits) how it was hit → fielder.
+// The pitch is already saved; the outcome is saved as its own event once the last choice is made.
 function treeHTML() {
   const { state } = current;
   const batter = playerLabel(currentBatter(state));
@@ -700,8 +705,12 @@ function treeHTML() {
     const opts = Object.entries(c.options);
     cols = `tree-${opts.length}`;
     pads = opts.map(([k, o]) => [k, o.short || o.label, 'tree-result']);
+  } else if (needsBattedBall()) {
+    title = `${treeSoFar()}: how was it hit?`;
+    cols = 'tree-3';
+    pads = Object.entries(BATTED_BALLS).map(([k, label]) => [k, label, 'tree-batted']);
   } else {
-    title = `${PA_RESULTS[tree.result].label}: where did the ball go?`;
+    title = `${treeSoFar()}: where did the ball go?`;
     cols = 'tree-fielder';
     // Laid out roughly like the field, outfield at the top.
     pads = ['LF', 'CF', 'RF', '3B', 'SS', '2B', 'P', 'C', '1B'].map((f) => [f, f, 'tree-fielder']);
@@ -756,7 +765,7 @@ function renderBpTracker() {
   const batter = currentBatter(state);
   const pending = !!state.pending;
   const asking = state.awaitingBatter || picking;
-  if (!pending) tree = { category: null, result: null };
+  if (!pending) tree = NO_TREE;
   const abs = bpAtBats().get(batter.name) || 0;
   app.classList.add('tracker-mode');
   app.innerHTML = `
@@ -843,7 +852,7 @@ function renderTracker() {
   const onDeck = bt.lineup[(bt.slot + 1) % bt.lineup.length];
   const pitcher = fieldingTeam(state).pitcher;
   const pending = !!state.pending;
-  if (!pending) tree = { category: null, result: null };
+  if (!pending) tree = NO_TREE;
   app.classList.add('tracker-mode');
   app.innerHTML = `
     <header class="scorebar">
@@ -897,7 +906,7 @@ function renderLiveTracker() {
   const batter = currentBatter(state);
   const onDeck = bt.lineup[(bt.slot + 1) % bt.lineup.length];
   const pending = !!state.pending;
-  if (!pending) tree = { category: null, result: null };
+  if (!pending) tree = NO_TREE;
   const line = batterLine(state);
   const chip = (ti) => `
     <div class="chip ${ti === bi ? 'batting' : ''}">
@@ -1053,21 +1062,27 @@ async function handleTrackerClick(e) {
     renderTracker();
   } else if (act === 'tree-cat') {
     if (!current.state.pending) return; // a stale double-tap
-    tree = { category: btn.dataset.value, result: null };
+    tree = { ...NO_TREE, category: btn.dataset.value };
     const opts = Object.keys(OUTCOME_TREE[tree.category].options);
     if (opts.length === 1) tree.result = opts[0]; // fielder's choice: nothing more to ask
     renderTracker();
   } else if (act === 'tree-result') {
     if (!current.state.pending || !tree.category) return;
-    tree.result = btn.dataset.value;
+    tree = { ...tree, result: btn.dataset.value, battedBall: null };
+    renderTracker();
+  } else if (act === 'tree-batted') {
+    if (!current.state.pending || !tree.result) return;
+    tree = { ...tree, battedBall: btn.dataset.value };
     renderTracker();
   } else if (act === 'tree-fielder') {
-    if (!current.state.pending || !tree.result) return;
+    if (!current.state.pending || !tree.result || needsBattedBall()) return;
     await recordOutcome({ ...tree, fielder: btn.dataset.value });
     renderTracker();
   } else if (act === 'tree-back') {
-    if (tree.result && Object.keys(OUTCOME_TREE[tree.category].options).length > 1) tree.result = null;
-    else tree = { category: null, result: null };
+    // One step back: how it was hit → hit type → category.
+    if (tree.battedBall) tree = { ...tree, battedBall: null };
+    else if (tree.result && Object.keys(OUTCOME_TREE[tree.category].options).length > 1) tree = { ...tree, result: null };
+    else tree = NO_TREE;
     renderTracker();
   } else if (act === 'undo') {
     await undo();
@@ -1153,14 +1168,16 @@ async function recordPitch(input) {
   syncSoon();
 }
 
-async function recordOutcome({ category, result, fielder }) {
-  const ev = await addEvent('outcome', { pitchId: current.state.pending.pitchId, category, result, fielder });
+async function recordOutcome({ category, result, battedBall, fielder }) {
+  const data = { pitchId: current.state.pending.pitchId, category, result, fielder };
+  if (battedBall) data.battedBall = battedBall;
+  const ev = await addEvent('outcome', data);
   const p = ev.paRow;
   current.last = {
-    html: `<b>${esc(p.batter)}: ${PA_RESULTS[result].label}${fielder ? ` (${esc(fielder)})` : ''}</b>${halfEndNote()}`,
+    html: `<b>${esc(p.batter)}: ${paTag(p)}</b>${halfEndNote()}`,
     paEnd: true,
   };
-  tree = { category: null, result: null };
+  tree = NO_TREE;
   await refreshPending();
   syncSoon();
 }
@@ -1189,6 +1206,13 @@ function showNextBatterDialog() {
       if (ev.paRow) { await refreshPending(); syncSoon(); }
     }).catch((err) => toast(`Error: ${esc(err.message)}`, 'error'));
   });
+}
+
+// "Single · Line drive (CF)": a PA row's result as the app shows it. Outs and errors already
+// name the batted ball in their label, so it's only added for hits.
+function paTag(p) {
+  const how = p.category === 'hit' && BATTED_BALLS[p.batted_ball] ? ` · ${BATTED_BALLS[p.batted_ball]}` : '';
+  return `${esc(p.result_label)}${how}${p.fielder ? ` (${esc(p.fielder)})` : ''}`;
 }
 
 function describeEvent(ev) {
@@ -1231,7 +1255,7 @@ async function undo() {
   current.state = replay(current.game, current.events);
   pushLive();
   sel = { pitchType: null, zone: null, action: null };
-  tree = { category: null, result: null };
+  tree = NO_TREE;
   picking = false;
   current.last = { html: `Undid ${describeEvent(last)}`, paEnd: false };
   renderTracker();
@@ -1400,7 +1424,7 @@ function showLogDialog() {
     : r.half ? `${r.half === 'bottom' ? '▼' : '▲'}${r.inning} ${esc(r.batting_team)}` : `Inn ${r.inning}`);
   const items = [...byPa.entries()].reverse().map(([pa, { head, rows, pa: p }]) => {
     const end = rows.at(-1)?.pa_end;
-    const tag = p ? `${p.result_label}${p.fielder ? ` (${esc(p.fielder)})` : ''}` : (end ? PA_END_LABELS[end] : '');
+    const tag = p ? paTag(p) : (end ? PA_END_LABELS[end] : '');
     return `<li><div class="log-head"><strong>PA ${pa}</strong> · ${where(head)} · ${head.batter_number ? `#${esc(head.batter_number)} ` : ''}${esc(head.batter)}
         ${tag ? `<span class="tag">${tag}</span>` : ''}</div>
       <ol>${rows.map((r) => `<li>${r.balls_before}-${r.strikes_before} · ${r.pitch_type} · ${r.zone === 'IN' ? 'In' : 'Out'} · ${ACTIONS[r.action]} → ${RESULT_LABELS[r.result]}</li>`).join('')}</ol></li>`;

@@ -276,7 +276,7 @@ Full detail, including what each request to the script needs: [guide section 13]
 | `result` | `1B` `2B` `3B` `HR` · `GO` `LO` `FO` `DP` · `FC` · `SAC_BUNT` `SAC_FLY` · `E_GROUND` `E_LINE` `E_FLY` · `K` `BB` · `HBP` `IBB` `CI` `OUT_RULE` |
 | `result_label` | the same in words (`Double`, `Fly out`…) |
 | `category` | `hit`, `out`, `fc`, `sac`, `error`, `strikeout`, `walk`, `hbp`, `interference` |
-| `batted_ball` | `ground`, `line`, `fly`, `bunt` where the choice says so |
+| `batted_ball` | `ground`, `line`, `fly`, `bunt` where the choice says so; for hits (`1B`…`HR`), the extra "how was it hit?" step (`ground`, `line` or `fly`) |
 | `fielder` | `P` `C` `1B` `2B` `3B` `SS` `LF` `CF` `RF`, or empty if skipped |
 | `outs_on_play` | outs the app counted for the play |
 | `deleted`, `recorded_by`, `session_type`, `synced_at` | as above |
