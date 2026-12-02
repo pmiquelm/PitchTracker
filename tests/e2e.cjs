@@ -67,10 +67,16 @@ const OUT = process.argv[2];
   await page.click('[data-act=tree-back]');
   await page.click('[data-act=tree-cat][data-value=hit]');
   await page.click('[data-act=tree-result][data-value="1B"]');
-  await page.screenshot({ path: OUT + '/2c-tree-fielder.png' });
+  await page.waitForTimeout(700); // let the flight paths finish drawing
+  await page.screenshot({ path: OUT + '/2c-tree-batted.png' });
+  await page.click('[data-act=tree-back]'); // back to the hit types, then forward again
+  await page.click('[data-act=tree-result][data-value="1B"]');
+  await page.click('[data-act=tree-batted][data-value=line]');
+  assert((await page.textContent('.group-outcome h3')).includes('Single · Line drive'), 'title shows the batted ball');
+  await page.screenshot({ path: OUT + '/2d-tree-fielder.png' });
   await page.click('[data-act=tree-fielder][data-value=CF]');
   await page.waitForSelector('.group-pitchType'); await waitBatter(/Kim/);
-  assert.match(await page.textContent('.last'), /Jones: Single \(CF\)/);
+  assert.match(await page.textContent('.last'), /Jones: Single · Line drive \(CF\)/);
   // Undo the outcome -> tree again for Jones; undo again -> the in-play pitch is gone
   await page.click('[data-act=undo]');
   await waitBatter(/Jones/); await page.waitForSelector('.group-outcome');
@@ -108,6 +114,7 @@ const OUT = process.argv[2];
   const pas = [...new Map(receivedPas.map(r => [r.id, r])).values()].sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
   assert.deepEqual(pas.map(r => [r.batter, r.result, r.deleted, r.fielder]),
     [['Lopez', 'K', false, ''], ['Smith', 'BB', false, ''], ['Jones', '1B', true, 'CF'], ['Jones', 'FO', false, '']]);
+  assert.equal(pas[2].batted_ball, 'line');
   assert.equal(pas[3].batted_ball, 'fly'); assert.equal(pas[3].outs_before, 1); assert.equal(pas[0].pitches, 5);
   // Offline: record pitches, badge shows pending
   serverUp = false; await ctx.setOffline(true);
@@ -461,7 +468,8 @@ const OUT = process.argv[2];
   await L.click('[data-act=undo]'); st = await lastLive(s => s.balls === 0);
   // Home run: everyone scores for the away team, bases empty
   await lp('FB', 'IN', 'IN_PLAY'); await L.click('[data-act=tree-cat][data-value=hit]');
-  await L.click('[data-act=tree-result][data-value=HR]'); await L.click('[data-act=tree-fielder][data-value=LF]');
+  await L.click('[data-act=tree-result][data-value=HR]'); await L.click('[data-act=tree-batted][data-value=fly]');
+  await L.click('[data-act=tree-fielder][data-value=LF]');
   st = await lastLive(s => s.away.runs === 4);
   assert.deepEqual(st.bases, [false, false, false]);
   // Lopez again: his line so far

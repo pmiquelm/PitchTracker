@@ -467,7 +467,7 @@ This is the sequence the browser test runs (section 16).
 | `recorded_by` | Coach P | Name from Settings, or `device-1a2b3c` |
 | `synced_at` | | Added by the sheet: when it last received the row |
 
-[`buildPaRow`](../js/game.js#L377) builds the **PlateAppearances** row, one per finished at-bat: the same situation columns (`inning`, `half`, teams, `outs_before`, `pa_number`, batter, `pitcher`), then `pitches` (how many in the at-bat), `balls`/`strikes` (the count on the last pitch), `result` (a code such as `2B`), `result_label` (`Double`), `category` (`hit`, `out`, `fc`, `sac`, `error`, `strikeout`, `walk`, `hbp`, `interference`), `batted_ball` (`ground`, `line`, `fly`, `bunt` where the choice tells us), `fielder` (`P` … `RF`, or empty if skipped) and `outs_on_play`.
+[`buildPaRow`](../js/game.js#L377) builds the **PlateAppearances** row, one per finished at-bat: the same situation columns (`inning`, `half`, teams, `outs_before`, `pa_number`, batter, `pitcher`), then `pitches` (how many in the at-bat), `balls`/`strikes` (the count on the last pitch), `result` (a code such as `2B`), `result_label` (`Double`), `category` (`hit`, `out`, `fc`, `sac`, `error`, `strikeout`, `walk`, `hbp`, `interference`), `batted_ball` (`ground`, `line`, `fly`, `bunt` where the choice tells us; after a hit, the app asks "how was it hit?" before the fielder), `fielder` (`P` … `RF`, or empty if skipped) and `outs_on_play`.
 
 The column lists are defined in [`PITCH_COLUMNS`](../js/game.js#L99) and [`PA_COLUMNS`](../js/game.js#L109), and again in the script's [`HEADERS` and `PA_HEADERS`](../apps-script/Code.gs#L26). They must match; a unit test checks that they do.
 
@@ -484,6 +484,8 @@ After **In play**, the pitch is saved straight away (it's never at risk) and the
 | **Fielder's choice** | (nothing more to ask) | 1 |
 | **Sac** | Bunt · Fly | 1 |
 | **Error** | Ground ball · Line drive · Fly ball | 0 |
+
+After a hit there's one more step, **how was it hit?**: **Ground ball**, **Line drive** or **Fly ball**. It's saved in `batted_ball` (outs and errors already say it in step 2). Hits recorded before this step have it blank.
 
 Then **where the ball went**: LF, CF, RF, 3B, SS, 2B, P, C, 1B laid out roughly like the field, or **Skip**. **‹ Back** goes up one level. Only the last tap saves anything: an `outcome` event ([`recordOutcome`](../js/app.js#L708)) that carries the PlateAppearances row and updates the pitch's `pa_result`. While an outcome is owed, **Next batter** and the inning/outs buttons are disabled; **Undo** removes the ball-in-play pitch itself.
 

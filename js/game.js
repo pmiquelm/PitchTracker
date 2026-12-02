@@ -27,6 +27,7 @@ export const PA_END_LABELS = {
 export const OUTCOME_TREE = {
   hit: {
     label: 'Hit',
+    askBattedBall: true, // a hit doesn't say how it was hit: ask (see BATTED_BALLS)
     options: {
       '1B': { label: 'Single', outs: 0 },
       '2B': { label: 'Double', outs: 0 },
@@ -62,6 +63,13 @@ export const OUTCOME_TREE = {
       E_FLY: { label: 'Error on a fly', short: 'Fly ball', outs: 0, battedBall: 'fly' },
     },
   },
+};
+
+// The extra step after a hit: how the ball was hit. Stored in `batted_ball`.
+export const BATTED_BALLS = {
+  ground: 'Ground ball',
+  line: 'Line drive',
+  fly: 'Fly ball',
 };
 
 // Reasons offered by "Next batter" (no pitch ends these plate appearances).
@@ -552,10 +560,11 @@ export function pitchPaRow(game, state, input, ev) {
 // The PA row for a chosen ball-in-play outcome.
 export function outcomePaRow(game, state, data, ev) {
   const o = outcomeInfo(data.category, data.result);
+  const asked = OUTCOME_TREE[data.category].askBattedBall && BATTED_BALLS[data.battedBall] ? data.battedBall : '';
   return buildPaRow(game, state, {
     result: data.result,
     category: data.category,
-    battedBall: o.battedBall,
+    battedBall: o.battedBall || asked,
     fielder: data.fielder,
     outs: o.outs,
   }, ev);
