@@ -25,6 +25,26 @@ why every game is replayed and checked against the totals printed on the scoresh
 
 Details of columns, game IDs and the dashboard refresh: `references/sheet.md`.
 
+## Working through a batch: one subagent per game
+
+Reading a scoresheet takes many page images, and an image stays in the conversation (and is paid for again
+on every later step) until the conversation ends. So the session that talks to the user **never looks at a
+scoresheet image itself**. It coordinates:
+
+1. Get the PDFs (or photos) into a scratch folder, one folder per game (`g1/`, `g2/`…).
+2. Start **one subagent per game** with the Agent tool (general-purpose, in the background, all games of the
+   batch at once). Keep the prompt short: point it at `references/subagent.md` (absolute path of this skill's
+   folder), give it the game's file(s), its output folder, the game ID if known, and the Rosters names (write
+   them to a file once and pass the path). A game is the unit, not a page: the check needs both teams.
+3. Each subagent does steps 1–3 below and answers in a few lines: the game file's path, the check's summary
+   line, and its numbered questions with what it assumed. Nothing else comes back.
+4. The coordinator merges the questions into one list for the user (step 4), applies the answers to the game
+   files with small edits (`sed`, Edit), re-runs `check`, and uploads (step 6). To look again at one cell for
+   a question, start a subagent for it rather than opening the image here.
+
+Without an Agent tool, do the games one after another and keep image reads to the crops you need: look at a
+full page once at most, never twice.
+
 ## Workflow
 
 ### 1. Render and read
@@ -75,17 +95,24 @@ each scoresheet plate appearance to the app's pitches in that order, so the game
 
 ### 6. Write to the sheet
 
-Only after the check passes:
-1. `python3 scripts/scoresheet.py rows GAME.txt rows.json` (it refuses if the check fails).
-2. Scoresheets tab: add (or replace) the game's row — `game_id, date, away, home, final, source, status ("checked"
-   or "open questions"), notation (the whole game file), open_questions, added_at, updated_at`.
-3. PlayByPlay tab: replace the game's rows. New game → write below the last row. Existing game → its rows are
-   contiguous: overwrite them, deleting or inserting rows first if the count changed. Write with `update_values`
-   to columns A:AN only (values from rows.json, header row excluded — the header is already there).
-4. Read the game's rows back and compare with rows.json before moving on. A wrong write is silent otherwise.
-5. If a corrected game file inserted or removed plays, the game's event_seq numbers shifted, so video stamps keyed
-   by the old numbers may now point at the wrong play. Read column AO for the game's rows and tell the user which
-   stamped events now show "⚠ check" (event_seq, inning, batter) so they can re-stamp them.
+Only after the check passes. **Never read rows.json or another generated file into the conversation in order to
+type it into a tool call**: a game is 20–35k characters of rows, and typing them out is the most expensive and
+slowest thing this skill can do.
+
+1. `python3 scripts/upload.py GAME.txt [--questions Q.txt]` (status becomes "open questions" when a questions file
+   is given). It replays the game (refusing if the check fails) and sends the game's Scoresheets row and
+   PlayByPlay rows to the sheet script in one request. The script replaces the game's rows in place (inserting or
+   deleting rows when the count changed, adding rows when the tab is full), keeps `added_at`, never touches the
+   video column, reads the game back, and prints one summary line. Don't read the rows back again yourself.
+2. Any "video stamp needs re-stamping" lines it prints: tell the user (event_seq, inning, batter) so they can
+   re-stamp those plays in the Video timestamps tool.
+3. If it says `PITCHTRACKER_SCRIPT_URL` / `PITCHTRACKER_SCORESHEET_KEY` are not set, or the network refuses
+   `script.google.com`, tell the user what is missing (see `references/sheet.md`, "Uploading") and ask before
+   falling back to the Sheets connector. The fallback, per game: check the tab has room first (`get_spreadsheet`
+   gridProperties.rowCount; `insert_dimension` if not — a failed write has to be typed out again); write the
+   Scoresheets row (prefix `final` with `'`) and the PlayByPlay rows to A:AN in one `update_values` each, rows
+   produced by `scripts/scoresheet.py rows`; read back only columns A:C; for a corrected game, report video
+   stamps that now show "⚠ check" in column AO.
 
 ### 7. Refresh the dashboard copy
 
@@ -95,8 +122,9 @@ user to switch on "Live from the sheet" on the dashboard or ask for a refresh in
 ## Rebuilding everything
 
 When the notation or the PlayByPlay columns change: read every row of the Scoresheets tab, write each `notation`
-to a file, run `check` and `rows` on all of them, and rewrite PlayByPlay from scratch (header + all games in date
-order). Clear A2:AN, not the whole tab, so the video formula in AO1 survives. Report any game that no longer checks instead of writing it.
+to a file (with a script, from a saved `get_values` result — not by retyping), run `check` on all of them, clear
+PlayByPlay A2:AN (not the whole tab, so the video formula in AO1 survives), then `upload.py` each game in date
+order: each new game goes below the last. Report any game that no longer checks instead of writing it.
 
 ## Conventions agreed with the user
 

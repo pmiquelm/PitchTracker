@@ -1175,6 +1175,7 @@ Every way in, what it lets someone do, where it's kept, and how to take it back.
 | **Viewer access to the sheet** | People you share it with as Viewer | Read every tab | Google Drive sharing | Remove them in **Share** |
 | **Upload token** (`TOKEN`), the *writer* key | Every connected phone; every setup link and QR code | Upload pitches and plate appearances, download rosters, get the viewer key (13.3) | Script properties; each phone's settings | New token (13.3) |
 | **Viewer key** (`VIEW_KEY`), the *reader* key | Every dashboard link; each browser that opened one | Read the dashboard's data (9.3). Nothing else | Script properties; each viewer's browser | **Replace the link…** (13.4) |
+| **Scoresheet upload key** (`SCORESHEET_KEY`) | The cloud environment where Claude's scoresheet skill runs | Write one transcribed game's Scoresheets row and PlayByPlay rows. Nothing else | Script properties; the environment's settings | **PitchTracker → Replace scoresheet upload key** in the sheet |
 | **The script's address** (deployment ID) | Every phone and link | Nothing on its own: send requests that the keys above then accept or refuse | Every phone and link; a GitHub secret | Only by a new deployment, which disconnects everyone |
 | **The sheet code** (`K7Q-X2M`) | Anyone | Nothing: it identifies the sheet, it isn't a key (8.7) | Worked out from the address | — |
 | **Write access to the GitHub repository** | You and any collaborators | Change the app and the dashboard; merging to `main` publishes them and deploys the script (13.7) | GitHub | Remove collaborators |
@@ -1182,7 +1183,7 @@ Every way in, what it lets someone do, where it's kept, and how to take it back.
 | **Google sign-in at the computer** | Sheet editors using **Video timestamps** | Run the window's functions as themselves (13.6) | Google | Their editor access |
 | **Google Sheets connector on claude.ai** | Readers of the claude.ai dashboard | Read the sheet with their own Google access (13.8) | claude.ai | Their sheet access, or the connector |
 
-### 13.2 The script: one address, four requests
+### 13.2 The script: one address, its requests
 
 The script is deployed as a web app with **Execute as: Me** and **Who has access: Anyone** (7.2). *Execute as me* means
 whatever the script does, it does with your authority over your sheet, so recorders and viewers need no Google account
@@ -1198,8 +1199,11 @@ the gatekeeper**, and decides from the key in each request.
 | `POST {action: "dashboard", key}` | Viewer key | Reads what the dashboard shows (9.3). Can't write | [`dashboard_`](../apps-script/Code.gs) |
 | `POST {token, action: "live", state}` | Upload token | Keeps a live game's situation in the script cache (up to 6 h) for the camera's stream graphic. Never touches the sheet | [`liveWrite_`](../apps-script/Code.gs) |
 | `POST {action: "liveState", key, since, wait}` | Viewer key | Answers that situation (or `null`) and the script's clock. With `since` and `wait`, holds the request (up to 25 s) until a newer one arrives. Can't write | [`liveRead_`](../apps-script/Code.gs) |
+| `POST {action: "scoresheet", key, game_id, scoresheet, pbp}` | Scoresheet upload key | Replaces one game's row in Scoresheets and its rows in PlayByPlay (by header name, never the `video` column), after checking all of it; answers the rows written and any video stamps whose play changed | [`scoresheetWrite_`](../apps-script/Code.gs) |
 
-A request with the wrong key, or none, gets `{"ok": false, …}` and touches nothing. The two keys never stand in for each
+A request with the wrong key, or none, gets `{"ok": false, …}` and touches nothing. The scoresheet upload key is made
+the first time **PitchTracker → Scoresheet upload key…** is opened in the sheet (so only an editor can see it) and is
+separate from both keys below: it can't upload pitches, read anything or stand in for them. The two app keys never stand in for each
 other: the viewer key can't upload or read rosters, and the upload token can't read the dashboard's data directly (it
 can only fetch the viewer key, which a recorder is trusted with). Both keys are compared exactly, and both are long
 random values (a UUID, and two UUIDs), far beyond guessing, so there's no need to count wrong tries.

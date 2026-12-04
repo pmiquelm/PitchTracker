@@ -47,6 +47,20 @@ Copy the app's ID when the game is in PlateAppearances (e.g. `2026-04-11- @ FLAM
 after `@`). The dashboard sorts by the leading date and joins the app's pitches by exact game ID. Games are 7
 innings.
 
+## Uploading
+
+`scripts/upload.py` posts `{action: "scoresheet", key, game_id, scoresheet: {column: value}, pbp: {header, rows}}`
+to the sheet script (`apps-script/Code.gs` in the PitchTracker repo, version 15 or later). It needs, in the cloud
+environment's settings:
+
+- `PITCHTRACKER_SCRIPT_URL`: the web app's `/exec` address (the same one the app uses).
+- `PITCHTRACKER_SCORESHEET_KEY`: the sheet's PitchTracker menu → "Scoresheet upload key…". This key can only write a
+  game's Scoresheets row and PlayByPlay rows, not the app's tabs; "Replace scoresheet upload key" stops the old one.
+- Network access to `script.google.com` and `script.googleusercontent.com` (the script answers via a redirect).
+
+Columns are matched by header name, and everything is checked before anything is written, so a refused upload
+leaves the sheet as it was.
+
 ## Refreshing the dashboard
 
 Dashboard artifact: https://claude.ai/artifact/2nDvxzwQFSUud6JfcLpdwm ("PitchTracker Dashboard").
