@@ -9,6 +9,7 @@ import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, 
 import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
+  battedBalls,
 } from './model.js';
 import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
@@ -1115,6 +1116,10 @@ const METRICS = {
     { id: 'freeze', label: 'Freeze %', long: 'Freeze rate', lowGood: true, get: (s) => s.pitch.freezePct, num: (s) => s.pitch.freezes, den: (s) => s.pitch.twok, noun: '2-strike pitches in the zone', trend: true, type: (s, t) => [pt(s, t).freezePct, pt(s, t).twok] },
     { id: 'k', label: 'K %', long: 'Strikeout rate', lowGood: true, get: (s) => s.kPct, num: (s) => s.k, den: (s) => s.pa, noun: 'plate appearances' },
     { id: 'bb', label: 'BB %', long: 'Walk rate', get: (s) => s.bbPct, num: (s) => s.bb, den: (s) => s.pa, noun: 'plate appearances' },
+    { id: 'babip', label: 'BABIP', long: 'Average on balls in play', fmt: 'avg', get: (s) => s.babip, num: (s) => s.h - s.hr, den: (s) => s.babipDen, noun: 'balls in play (hits other than HR)' },
+    { id: 'ld', label: 'LD %', long: 'Line-drive rate', get: (s) => s.ldPct, num: (s) => s.ld, den: (s) => s.typed, noun: 'balls in play with their type' },
+    { id: 'gb', label: 'GB %', long: 'Ground-ball rate', neutral: true, get: (s) => s.gbPct, num: (s) => s.gb, den: (s) => s.typed, noun: 'balls in play with their type' },
+    { id: 'fly', label: 'Fly %', long: 'Fly-ball rate', neutral: true, get: (s) => s.flyPct, num: (s) => s.fly, den: (s) => s.typed, noun: 'balls in play with their type' },
   ],
   pitcher: [
     { id: 'strike', label: 'Strike %', long: 'Strike rate', get: (s) => s.pitch.strikePct, num: (s) => s.pitch.strikes, den: (s) => s.pitch.pitches, noun: 'pitches', trend: true, type: (s, t) => [pt(s, t).strikePct, pt(s, t).pitches] },
@@ -1132,6 +1137,10 @@ const METRICS = {
     { id: 'k', label: 'K %', long: 'Strikeout rate', get: (s) => s.kPct, num: (s) => s.k, den: (s) => s.pa, noun: 'batters faced' },
     { id: 'bb', label: 'BB %', long: 'Walk rate', lowGood: true, get: (s) => s.bbPct, num: (s) => s.bb, den: (s) => s.pa, noun: 'batters faced' },
     { id: 'avg', label: 'AVG against', long: 'Batting average against', lowGood: true, fmt: 'avg', get: (s) => s.avg, num: (s) => s.h, den: (s) => s.ab, noun: 'at-bats' },
+    { id: 'babip', label: 'BABIP against', long: 'Average on balls in play against', lowGood: true, fmt: 'avg', get: (s) => s.babip, num: (s) => s.h - s.hr, den: (s) => s.babipDen, noun: 'balls in play (hits other than HR)' },
+    { id: 'gb', label: 'GB %', long: 'Ground-ball rate', get: (s) => s.gbPct, num: (s) => s.gb, den: (s) => s.typed, noun: 'balls in play with their type' },
+    { id: 'ld', label: 'LD %', long: 'Line-drive rate', lowGood: true, get: (s) => s.ldPct, num: (s) => s.ld, den: (s) => s.typed, noun: 'balls in play with their type' },
+    { id: 'fly', label: 'Fly %', long: 'Fly-ball rate', neutral: true, get: (s) => s.flyPct, num: (s) => s.fly, den: (s) => s.typed, noun: 'balls in play with their type' },
   ],
 };
 const fmtMetric = (m, v) => (m.fmt === 'avg' ? avg(v) : pct(v));
@@ -1232,6 +1241,7 @@ function renderPeople(main, plays, role) {
         }))));
     }
   }
+  main.append(battedSection(role, subject, person ? person.name : `${team} ${word}`));
   const pitches = subject.flatMap((p) => p.pitches);
   if (pitches.length) {
     main.append(arsenalTable(role, person ? null : roster, pitches));
@@ -1268,6 +1278,8 @@ function kpis(role, s, team, adjust) {
     card(M('freeze')),
     plain('Freeze rate FB / CB', `${pct(pn.byType.FB.freezePct)} / ${pct(pn.byType.CB.freezePct)}`, '2-strike fastballs / curveballs in the zone'),
     plain('Pitches / PA', s.perPa === null ? '–' : s.perPa.toFixed(1), `${plural(pn.pitches, 'pitch', 'pitches')} seen`),
+    card(M('babip')), card(M('ld')),
+    plain('Ground / line / fly', `${pct(s.gbPct)} / ${pct(s.ldPct)} / ${pct(s.flyPct)}`, `${s.typed} of ${plural(s.bip, 'ball')} in play with their type`),
   ] : [
     plain('Pitches', int(pn.pitches), `${plural(s.batters, 'batter')} with a pitch`),
     card(M('strike')), card(M('fps')), card(M('oo')), card(M('putaway')), card(M('quick')), card(M('leadoff')),
@@ -1275,6 +1287,8 @@ function kpis(role, s, team, adjust) {
     plain('K / BB', `${s.k} / ${s.bb}`, 'strikeouts / walks'), card(M('k')), card(M('bb')), card(M('avg'), `${plural(s.h, 'hit')} in ${s.ab} AB`),
     plain('Freezes', int(pn.freezes), 'called third strikes'), card(M('freeze')),
     plain('Freeze rate FB / CB', `${pct(pn.byType.FB.freezePct)} / ${pct(pn.byType.CB.freezePct)}`, '2-strike fastballs / curveballs in the zone'),
+    card(M('babip')), card(M('gb')),
+    plain('Ground / line / fly', `${pct(s.gbPct)} / ${pct(s.ldPct)} / ${pct(s.flyPct)}`, `${s.typed} of ${plural(s.bip, 'ball')} in play with their type`),
   ];
   return h('div', { class: 'kpis' }, ...cards);
 }
@@ -1498,6 +1512,7 @@ function peopleTable(role, roster, teamLine, person) {
     rate(M('avg')), rate(M('obp')), rate(M('slg')), n('H', (s) => s.h), n('XBH', (s) => s.xbh), n('BB', (s) => s.bb), n('HBP', (s) => s.hbp), n('K', (s) => s.k),
     rate(M('swing')), rate(M('whiff')), type(M('whiff'), 'FB'), type(M('whiff'), 'CB'), rate(M('chase')), type(M('chase'), 'FB'), type(M('chase'), 'CB'),
     rate(M('zswing')), rate(M('fpswing')), rate(M('twok')), n('Freezes', (s) => s.pitch.freezes), rate(M('freeze')), type(M('freeze'), 'FB'), type(M('freeze'), 'CB'),
+    n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
   ] : [
     n('G', (s) => s.games), n('BF', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches),
     { label: 'Pitches / BF', get: (s) => s.perPa, fmt: (v) => (v === null ? '–' : v.toFixed(1)) },
@@ -1506,6 +1521,7 @@ function peopleTable(role, roster, teamLine, person) {
     { label: 'FB %', get: (s) => s.pitch.byType.FB.usage, fmt: pct }, { label: 'CB %', get: (s) => s.pitch.byType.CB.usage, fmt: pct },
     n('Freezes', (s) => s.pitch.freezes), rate(M('freeze')), type(M('freeze'), 'FB'), type(M('freeze'), 'CB'),
     rate(M('k')), rate(M('bb')), n('K', (s) => s.k), n('BB', (s) => s.bb), n('H', (s) => s.h), rate(M('avg')),
+    n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
   ];
   return h('section', { id: batter ? 'batters' : 'pitchers-table' }, h('h2', { text: batter ? 'Hitters' : 'Pitchers' }),
     h('p', { class: 'muted small', text: 'Tap a column to sort, or a name to open that player. Faded rates rest on fewer than 5 chances.' }),
@@ -1584,6 +1600,95 @@ function arsenalTable(role, roster, pitches) {
         ...(g.who !== null ? [h('th', { class: i ? 'repeat' : null, text: g.who })] : []),
         h(g.who !== null ? 'td' : 'th', { class: 'left', text: PITCH_TYPES[r.type] || r.type }),
         ...cells(r).map((v) => h('td', { text: v })))))))));
+}
+
+// ---------- balls in play ----------
+
+// A bar of what the balls in play became: hits, reached on an error or fielder's choice, outs.
+function resultBar(r) {
+  const bar = h('span', { class: 'res-bar', title: `${r.h} hits · ${r.roe + r.fc} reached on error or FC · ${r.outs} outs` });
+  for (const [cls, v] of [['hit', r.h], ['reach', r.roe + r.fc], ['out', r.outs]]) {
+    if (!v) continue;
+    const seg = h('span', { class: `seg ${cls}` });
+    seg.style.width = `${(v / r.n) * 100}%`;
+    bar.append(seg);
+  }
+  return bar;
+}
+
+const BIP_COLS = [
+  ['BIP', (r) => int(r.n)], ['Share', (r) => pct(r.share)], ['Result', resultBar],
+  ['H', (r) => int(r.h)], ['1B', (r) => int(r.s1)], ['2B', (r) => int(r.d)], ['3B', (r) => int(r.t)], ['HR', (r) => int(r.hr)],
+  ['Outs', (r) => int(r.outs)], ['E / FC', (r) => int(r.roe + r.fc)], ['Hit %', (r) => pct(r.hitPct), true], ['AVG', (r) => avg(r.avg), true], ['SLG', (r) => avg(r.slg), true],
+];
+const MIX_COLS = [['GB %', (r) => pct(r.gbPct), true], ['LD %', (r) => pct(r.ldPct), true], ['Fly %', (r) => pct(r.flyPct), true]];
+
+function bipTable(id, first, rows, mix, foot) {
+  const cols = mix ? [...BIP_COLS, ...MIX_COLS] : BIP_COLS;
+  const tr = (r, tag = 'th') => h('tr', { class: r.n ? '' : 'none' }, h(tag, { class: 'left', text: r.label }),
+    ...cols.map(([, f, rate]) => h('td', { class: rate && r.n < 5 ? 'faint' : '' }, f(r))));
+  return h('div', { class: 'scroll' }, h('table', { class: 'stats bip', id },
+    h('thead', {}, h('tr', {}, h('th', { text: first }), ...cols.map(([l]) => h('th', { text: l })))),
+    h('tbody', {}, ...rows.map((r) => tr(r))),
+    foot ? h('tfoot', {}, tr(foot)) : null));
+}
+
+// The field from above, each fielder's spot sized by the balls in play hit to him; the green arc
+// is the share of them that went for hits.
+const FIELD_SPOTS = { P: [150, 190], C: [150, 252], '1B': [212, 172], '2B': [186, 138], SS: [114, 138], '3B': [88, 172], LF: [64, 108], CF: [150, 72], RF: [236, 108] };
+function fieldChart(b) {
+  const svg = s('svg', { viewBox: '0 0 300 278', class: 'field', role: 'img', 'aria-label': 'Balls in play by fielder' });
+  svg.append(s('path', { d: 'M150 245 L8.6 103.6 A200 200 0 0 1 291.4 103.6 Z', class: 'grass' }));
+  svg.append(s('path', { d: 'M150 245 L205 190 L150 135 L95 190 Z', class: 'dirt' }));
+  const max = Math.max(1, ...Object.values(b.byPosition).map((r) => r.n));
+  for (const [pos, [x, y]] of Object.entries(FIELD_SPOTS)) {
+    const r = b.byPosition[pos];
+    const rad = r.n ? 11 + 11 * Math.sqrt(r.n / max) : 9;
+    const g = s('g', { class: r.n ? 'spot' : 'spot none' });
+    g.append(s('circle', { cx: x, cy: y, r: rad.toFixed(1), class: 'spot-bg' }));
+    if (r.h) {
+      const C = 2 * Math.PI * rad;
+      g.append(s('circle', { cx: x, cy: y, r: rad.toFixed(1), class: 'spot-hit', 'stroke-dasharray': `${((r.h / r.n) * C).toFixed(1)} ${C.toFixed(1)}`, transform: `rotate(-90 ${x} ${y})` }));
+    }
+    const label = s('text', { x, y: y + 4, class: 'spot-n' });
+    label.textContent = r.n ? String(r.n) : '';
+    const pl = s('text', { x, y: y - rad - 4, class: 'spot-pos' });
+    pl.textContent = pos;
+    g.append(label, pl);
+    hoverTip(g, () => ({ key: pos, lines: [tipHead(`To the ${pos === 'P' ? 'pitcher' : pos === 'C' ? 'catcher' : pos}`),
+      tipVal(plural(r.n, 'ball'), r.n ? `in play, ${pct(r.share)} of those with a fielder` : 'in play'),
+      r.n ? tipLine(`${plural(r.h, 'hit')}${r.h ? ` (${[['1B', r.s1], ['2B', r.d], ['3B', r.t], ['HR', r.hr]].filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''} · ${plural(r.outs, 'out')}${r.roe + r.fc ? ` · ${r.roe + r.fc} E / FC` : ''}`) : null,
+      r.n ? tipLine(`AVG ${avg(r.avg)} · ground ${pct(r.gbPct)}, line ${pct(r.ldPct)}, fly ${pct(r.flyPct)}`) : null] }));
+    svg.append(g);
+  }
+  return h('div', { class: 'field-box' }, svg);
+}
+
+function battedSection(role, plays, who) {
+  const batter = role === 'batter';
+  const b = battedBalls(plays);
+  if (!b.total.n) return null;
+  const key = h('div', { class: 'key' },
+    h('span', { class: 'key-i' }, h('span', { class: 'tile res hit' }), 'hit'),
+    h('span', { class: 'key-i' }, h('span', { class: 'tile res reach' }), 'reached on error or FC'),
+    h('span', { class: 'key-i' }, h('span', { class: 'tile res out' }), 'out'));
+  const total = { ...b.total, label: 'All balls in play', share: null };
+  return h('section', { id: batter ? 'hit-bip' : 'pit-bip' }, h('h2', {}, batter ? 'Balls in play ' : 'Balls in play against ', helpLink('help-bip', 'the ball-in-play splits')),
+    h('p', { class: 'muted small', text: `${who}: ${plural(b.total.n, 'ball')} put in play, ${plural(b.total.h, 'hit')} (${pct(b.total.hitPct)}). Faded rates rest on fewer than 5 balls.` }),
+    h('h3', { text: 'How it was hit' }),
+    bipTable(batter ? 'hit-bip-type' : 'pit-bip-type', 'Type', b.byType, false, total),
+    b.byType.some((r) => r.key === '') ? h('p', { class: 'muted small', text: 'Not recorded: scoresheet hits, double plays and errors say nothing of how the ball was hit unless the app recorded the same plate appearance.' }) : null,
+    key,
+    h('h3', { text: 'Where it went' }),
+    b.placed ? h('div', { class: 'field-wrap' }, fieldChart(b),
+      h('div', { class: 'field-side' },
+        h('p', { class: 'muted small', text: `By the fielder who played it (${b.placed} of ${b.total.n} balls in play say who). Bigger spots had more balls; the green arc is the share that went for hits. Left and right are as seen from home plate.` }),
+        bipTable(batter ? 'hit-bip-area' : 'pit-bip-area', 'Area', b.byArea, true))) : h('p', { class: 'muted small', text: 'No ball in play here says which fielder played it.' }),
+    h('h3', { text: 'Which pitch was hit' }),
+    b.pitched ? h('div', {},
+      h('p', { class: 'muted small', text: `The pitch put in play: in or out of the zone as the recorder called it, and its type (${b.pitched} of ${b.total.n} balls in play have their pitches).` }),
+      bipTable(batter ? 'hit-bip-pitch' : 'pit-bip-pitch', 'Pitch', b.byPitch.map((r) => ({ ...r, label: PITCH_TYPES[r.key] || r.label })), true))
+      : h('p', { class: 'muted small', text: 'None of these balls in play has its pitches recorded.' }));
 }
 
 function countSection(pitches) {

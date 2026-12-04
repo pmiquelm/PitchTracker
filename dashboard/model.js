@@ -54,6 +54,43 @@ export function outcomeOf(code) {
 }
 
 const BASES = { '1B': 1, '2B': 2, '3B': 3, HR: 4 };
+
+// ---- batted balls: how the ball was hit, and where it went ----
+// The app records how every ball in play was hit (batted_ball) and the fielder who played it. A
+// scoresheet says it in the code (GO, LO, FO, PO, SF, SH) and names the fielders in the
+// description ("Ground out 6-3", "Fly out F8"), but not for hits: those come from the app when it
+// recorded the same plate appearance.
+export const BATTED = { ground: 'Ground ball', line: 'Line drive', fly: 'Fly ball', pop: 'Pop-up', bunt: 'Bunt' };
+const CODE_BATTED = { GO: 'ground', LO: 'line', FO: 'fly', PO: 'pop', SF: 'fly', SH: 'bunt',
+  SAC_FLY: 'fly', SAC_BUNT: 'bunt', E_GROUND: 'ground', E_LINE: 'line', E_FLY: 'fly' };
+export const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+// Which part of the field each fielder covers, looking out from home plate.
+export const SIDE = { '3B': 'left', SS: 'left', LF: 'left', P: 'middle', C: 'middle', CF: 'middle', '1B': 'right', '2B': 'right', RF: 'right' };
+export const OUTFIELD = ['LF', 'CF', 'RF'];
+// Results that put the ball in play (an out by rule doesn't).
+const IN_PLAY = ['1B', '2B', '3B', 'HR', 'OUT', 'ROE', 'FC', 'SF', 'SH'];
+const isBip = (out, code) => IN_PLAY.includes(out) && text(code).toUpperCase() !== 'OUT_RULE';
+
+// The fielders a scoresheet description names right after the result ("Double play 6-4-3", "Fly
+// out F8"), as positions, or [] (a description written by hand names none this way).
+export function fieldersIn(desc) {
+  const m = /^[A-Za-z' ]+? F?([1-9](?:-[1-9])*)(?=$|[\s,;(])/.exec(text(desc));
+  return m ? m[1].split('-').map((d) => POSITIONS[Number(d) - 1]) : [];
+}
+
+// How a scoresheet play was hit, from its code; double plays and fielder's choices from their
+// fielders (thrown from an infielder: a ground ball; caught by an outfielder alone: a fly ball).
+export function battedOfCode(code, fielders = []) {
+  const c = text(code).toUpperCase();
+  if (CODE_BATTED[c]) return CODE_BATTED[c];
+  if (['DP', 'TP', 'FC'].includes(c) && fielders.length) {
+    if (fielders.length > 1 && !OUTFIELD.includes(fielders[0])) return 'ground';
+    if (fielders.length === 1 && OUTFIELD.includes(fielders[0])) return 'fly';
+  }
+  return '';
+}
+const validBatted = (v) => (BATTED[text(v)] ? text(v) : '');
+const validPos = (v) => (POSITIONS.includes(text(v).toUpperCase()) ? text(v).toUpperCase() : '');
 const NOT_AB = ['BB', 'HBP', 'SF', 'SH', 'CI'];
 
 export const OUTCOME_LABELS = {
@@ -146,17 +183,21 @@ export function buildModel(data) {
     for (const e of events) {
       const isPa = yes(e.is_pa);
       let pitches = [];
+      let a = null;
       if (isPa) {
         const k = halfKey(e.inning, e.half);
         const i = seen.get(k) || 0;
         seen.set(k, i + 1);
-        const a = (appByHalf.get(k) || [])[i];
+        a = (appByHalf.get(k) || [])[i] || null;
         if (a) pitches = pitchesFor(game, a.pa_number);
       }
       const code = text(e.event_code);
       const t = videoAt.get(`${game}|${text(e.event_seq)}`);
       const out = isPa ? outcomeOf(code) : '';
       finish(pitches, out);
+      const bip = isPa && isBip(out, code);
+      const fielders = bip ? fieldersIn(e.event_desc) : [];
+      const errAt = num(e.error_position) ?? num(/\(E([1-9])\b/.exec(text(e.event_desc))?.[1]);
       gamePlays.push({
         game,
         seq: num(e.event_seq),
@@ -180,6 +221,9 @@ export function buildModel(data) {
         awayBefore: num(e.away_score_before),
         homeBefore: num(e.home_score_before),
         pitches,
+        bip,
+        battedBall: bip ? battedOfCode(code, fielders) || validBatted(a?.batted_ball) : '',
+        fielder: bip ? fielders[0] || (out === 'ROE' && errAt >= 1 && errAt <= 9 ? POSITIONS[errAt - 1] : '') || validPos(a?.fielder) : '',
         video: t && t.check === `${code}|${text(e.batter)}` ? t.sec : null,
         session: 'game',
         source: 'pbp',
@@ -257,6 +301,9 @@ function appPlay(game, row, code, out, pitches) {
     awayBefore: null,
     homeBefore: null,
     pitches,
+    bip: isBip(out, code),
+    battedBall: isBip(out, code) ? validBatted(row.batted_ball) || CODE_BATTED[code] || '' : '',
+    fielder: isBip(out, code) ? validPos(row.fielder) : '',
     video: null,
     session: text(row.session_type) === 'bp' ? 'bp' : 'game',
     source: 'app',
@@ -451,7 +498,92 @@ export function line(plays) {
   s.leadoffPct = ratio(s.leadoffOuts, s.leadoffs);
   s.threeBall = withPitches.filter((p) => p.pitches.some((q) => q.balls === 3 || (q.balls === 2 && q.result === 'ball'))).length;
   s.threeBallPct = ratio(s.threeBall, withPitches.length);
+  // Balls in play: how they were hit, out of those whose type is known (fly balls include pop-ups).
+  const bip = pas.filter((p) => p.bip);
+  const typed = bip.filter((p) => p.battedBall);
+  const bb = (...types) => typed.filter((p) => types.includes(p.battedBall)).length;
+  s.bip = bip.length;
+  s.typed = typed.length;
+  s.gb = bb('ground');
+  s.ld = bb('line');
+  s.fly = bb('fly', 'pop');
+  s.pu = bb('pop');
+  s.gbPct = ratio(s.gb, s.typed);
+  s.ldPct = ratio(s.ld, s.typed);
+  s.flyPct = ratio(s.fly, s.typed);
+  // Batting average on balls in play: hits other than home runs, over at-bats that ended with the
+  // ball in play in the park (sacrifice flies count, as in the usual BABIP).
+  s.babipDen = s.ab - s.k - s.hr + s.sf;
+  s.babip = ratio(s.h - s.hr, s.babipDen);
   return s;
+}
+
+// ---- balls in play, split ----
+
+// What a set of balls in play did: hits by kind, outs, reached on error or fielder's choice, and
+// the average and slugging on them (sacrifices are not at-bats, as in the batting line).
+export function bipLine(list) {
+  const c = (o) => list.filter((p) => p.outcome === o).length;
+  const r = {
+    n: list.length,
+    ab: list.filter((p) => p.ab).length,
+    h: list.filter((p) => p.hit).length,
+    s1: c('1B'), d: c('2B'), t: c('3B'), hr: c('HR'),
+    outs: list.filter((p) => ['OUT', 'SF', 'SH'].includes(p.outcome)).length,
+    roe: c('ROE'),
+    fc: c('FC'),
+    tb: list.reduce((x, p) => x + (p.hit ? p.bases : 0), 0),
+  };
+  r.avg = ratio(r.h, r.ab);
+  r.slg = ratio(r.tb, r.ab);
+  r.hitPct = ratio(r.h, r.n);
+  const typed = list.filter((p) => p.battedBall);
+  r.typed = typed.length;
+  const share = (...types) => ratio(typed.filter((p) => types.includes(p.battedBall)).length, typed.length);
+  r.gbPct = share('ground');
+  r.ldPct = share('line');
+  r.flyPct = share('fly', 'pop');
+  return r;
+}
+
+const DEPTH = (pos) => (OUTFIELD.includes(pos) ? 'outfield' : 'infield');
+export const SIDE_LABELS = { left: 'Left side', middle: 'Up the middle', right: 'Right side' };
+
+// Balls in play split three ways: how they were hit (with "not recorded" last), where they went
+// (each fielder, each side of the field, infield or outfield) and which pitch was hit (in or out of
+// the zone, and its type: the plate appearance's last pitch, when the app recorded it).
+export function battedBalls(plays) {
+  const bip = plays.filter((p) => p.isPa && p.bip);
+  const typed = bip.filter((p) => p.battedBall).length;
+  const row = (key, label, list, extra = {}) => ({ key, label, ...bipLine(list), ...extra });
+  const byType = Object.entries(BATTED).map(([k, label]) => {
+    const list = bip.filter((p) => p.battedBall === k);
+    return row(k, label, list, { share: ratio(list.length, typed) });
+  }).filter((r) => r.n);
+  const untyped = bip.filter((p) => !p.battedBall);
+  if (untyped.length) byType.push(row('', 'Not recorded', untyped, { share: null }));
+
+  const placed = bip.filter((p) => p.fielder);
+  const byPosition = Object.fromEntries(POSITIONS.map((pos) => [pos, row(pos, pos, placed.filter((p) => p.fielder === pos), {
+    share: ratio(placed.filter((p) => p.fielder === pos).length, placed.length) })]));
+  const byArea = [
+    ...Object.entries(SIDE_LABELS).map(([k, label]) => row(k, label, placed.filter((p) => SIDE[p.fielder] === k))),
+    row('infield', 'Infield', placed.filter((p) => DEPTH(p.fielder) === 'infield')),
+    row('outfield', 'Outfield', placed.filter((p) => DEPTH(p.fielder) === 'outfield')),
+  ].map((r) => ({ ...r, share: ratio(r.n, placed.length) }));
+
+  const last = (p) => {
+    const q = p.pitches[p.pitches.length - 1];
+    return q && q.action === 'IN_PLAY' ? q : null;
+  };
+  const pitched = bip.filter(last);
+  const byPitch = [
+    row('IN', 'In the zone', pitched.filter((p) => last(p).zone === 'IN')),
+    row('OUT', 'Out of the zone', pitched.filter((p) => last(p).zone === 'OUT')),
+    ...TYPES.map((ty) => row(ty, ty, pitched.filter((p) => last(p).type === ty))),
+  ].map((r) => ({ ...r, share: ratio(r.n, pitched.length) }));
+
+  return { total: bipLine(bip), typed, placed: placed.length, pitched: pitched.length, byType, byPosition, byArea, byPitch };
 }
 
 // The same line for each game, in date order (doubleheaders by game number), for trend charts.

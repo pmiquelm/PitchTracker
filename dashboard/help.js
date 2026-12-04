@@ -178,6 +178,8 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
           ['2-strike whiff rate', 'Misses over swings with two strikes.'],
           ['Freeze, freeze rate', 'A freeze is a called third strike (a strikeout looking). Freeze rate divides freezes by the pitches a hitter could have protected against: two-strike pitches in the zone. The FB / CB split shows it for fastballs and curveballs.'],
           ['Pitches / PA', 'Pitches seen per finished plate appearance with recorded pitches.'],
+          ['BABIP', 'Batting average on balls in play: hits other than home runs, over at-bats minus strikeouts and home runs, plus sacrifice flies. Luck and defense move it a lot over few games.'],
+          ['GB %, LD %, Fly %', 'Ground balls, line drives and fly balls (pop-ups included) over the balls in play whose type is known. See "Balls in play" below.'],
         ] },
         { h: 'Pitchers' },
         { dl: [
@@ -192,9 +194,23 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
           ['CSW', 'Called strikes plus swinging strikes, over all pitches.'],
           ['Whiff, chase and freeze', 'The same rates as for hitters, from the batters\' side: a high whiff, chase or freeze rate is good for the pitcher.'],
           ['AVG against', 'Batting average of the hitters faced.'],
+          ['BABIP against, GB %, LD %, Fly %', 'The same as for hitters, from the batters faced. Ground balls are good for a pitcher, line drives bad.'],
         ] },
         { h: 'Compared with the team' },
         { p: 'On a player\'s page each card also shows the team\'s figure, in green where the player is better and red where worse (swing rates are neither). "Adjusted" is the rate against average opponents: see below.' },
+      ],
+    },
+    {
+      id: 'help-bip',
+      title: 'Balls in play',
+      blocks: [
+        { p: 'Every plate appearance that put the ball in play: hits, outs in the field, sacrifices, fielder\'s choices and reaching on an error. Strikeouts, walks, hit by pitch and outs by rule are left out. Each split shows what the balls became: hits (by kind), reached on an error or fielder\'s choice (E / FC), and outs, then Hit % (hits over balls in play), AVG and SLG (sacrifices are not at-bats, as in the batting line).' },
+        { h: 'How it was hit' },
+        { p: 'Ground ball, line drive, fly ball, pop-up or bunt. The app asks after every hit and knows it from the out (ground out, line out, fly out, sac fly, sac bunt, errors on a grounder, liner or fly). A scoresheet says it in the code (GO, LO, FO, PO, SF, SH); a double play or fielder\'s choice thrown from an infielder (6-4-3) counts as a ground ball and one caught by an outfielder alone as a fly ball. Scoresheet hits don\'t say how they were hit: those take the app\'s answer when the app recorded the same plate appearance, and are "Not recorded" otherwise. Pop-ups only come from scoresheets (the app calls them fly balls); Fly % includes them.' },
+        { h: 'Where it went' },
+        { p: 'By the fielder who played the ball: on a scoresheet the first fielder written (6-3 is the shortstop, F8 the center fielder), the fielder charged on a reached-on-error, or else the fielder the app recorded. The sides are as seen from home plate: left is the third baseman, shortstop and left fielder, up the middle the pitcher, catcher and center fielder, right the first and second basemen and right fielder. Without the batter\'s side this isn\'t pull or opposite field.' },
+        { h: 'Which pitch was hit' },
+        { p: 'The last pitch of the plate appearance, when the app recorded it: in or out of the zone as the recorder called it, and fastball or curveball.' },
       ],
     },
     {

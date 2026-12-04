@@ -954,6 +954,7 @@ claude.ai dashboard's definitions:
 | Results | PA, AB, H, 2B, 3B, HR, BB, HBP, K, RBI; AVG; OBP = (H + BB + HBP) / (AB + BB + HBP + SF); SLG |
 | Pitches | swing, zone swing, first-pitch swing, whiff (misses per swing), 2-strike whiff, chase (swings at pitches out of the zone, over pitches out of the zone), zone %, strike % (not a ball), CSW (called + swinging strikes), first-pitch strikes; each also per pitch type |
 | Freezes | a called third strike; freeze rate = freezes over 2-strike pitches in the zone |
+| Balls in play | **BABIP** = (H − HR) / (AB − K − HR + SF); **GB %, LD %, Fly %** (pop-ups count as fly balls) over the balls in play whose type is known |
 | Plate appearances | **quality at-bat**: a hit, walk, hit by pitch, sacrifice or catcher's interference, 6 pitches or more, or two 2-strike fouls; **1-1 strikes**; **putaways** (strikeouts of batters who reached two strikes); **quick outs** (retired in 3 pitches or fewer); **leadoff batters retired**; **3-ball counts**. These count only plate appearances with pitches recorded |
 
 **Hitters** and **Pitchers** show the whole team or one player. A player's numbers carry the team's beside them, green
@@ -962,7 +963,10 @@ where the player is better and red where worse, by which way is good for that pl
 often a hitter swings is neither). Below
 are game-by-game charts ([`byGame`](../dashboard/model.js); a player's chart draws the team's line in grey behind), a
 chart comparing the team on any number (with fastball and curveball dots where they apply), a sortable table of
-everyone with a team total, pitch types, swing rate and pitch mix by count ([`countGrid`](../dashboard/model.js)),
+everyone with a team total, **balls in play** split by how they were hit, where they went and which pitch was hit, each
+with hits (by kind), outs, errors and fielder's choices, AVG and SLG ([`battedBalls`](../dashboard/model.js): the type
+and fielder come from the app's `batted_ball` and `fielder`, or from a scoresheet's code and the fielders in its
+description, as on the dashboard's "How the numbers work" page), pitch types, swing rate and pitch mix by count ([`countGrid`](../dashboard/model.js)),
 every number against each opponent ([`versus`](../dashboard/model.js): a pitcher, or the team's pitchers together,
 against each batter faced; a hitter, or the team's hitters together, against each pitcher) and every plate appearance. "The team" defaults to the team in
 the most games, which is yours: opponents change from game to game. Unit tests:
