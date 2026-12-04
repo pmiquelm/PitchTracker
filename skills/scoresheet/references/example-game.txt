@@ -1,0 +1,175 @@
+game: 2026-04-11- @ FLAMINGOS GAME 2
+date: 2026-04-11
+away: Berlin Skylarks
+home: Berlin Flamingos
+final: 7-10
+source: DBV Spielberichtsbogen 10220101-2 (2 pages)
+notes: Corrections agreed with the scorer: Del Muro B4 and Radicke T7 scored as errors (sheet: singles); Leon Guerrero B4 scores on the E6 during Nieves' steal; Valera B4 HBP as officially scored (the app has K).
+
+lineup away
+1 Tournoux Syan | 8 | PA5 AB5 R0 H1 RBI0 BB0 K4 CS1
+2 Leidinger Max (Leidinger M) | 4 | PA3 AB2 R1 H1 RBI0 BB1 K1
+2 Miquel Mir Pau (Miquel) | | PA2 AB2 R0 H1 RBI2
+3 Mannel Julius | 6 | PA5 AB2 R1 H2 RBI1 BB2 HBP1 3B1
+4 Granowski Henri | 1 | PA2 AB1 R1 H0 BB1
+4 Seegert Steven | | PA3 AB3 R1 H0 K2
+5 Perez Portal Aslay (Perez) | 2 | PA4 AB4 R1 H2 RBI1 K1 2B1
+6 Radicke Jonas | 5 | PA4 AB3 R1 H1 BB1
+7 Leidinger Fritz (Leidinger F) | 3 | PA4 AB2 R0 H0 BB2 K2
+8 Hirt Baptist | 7 | PA3 AB3 K2
+8 Vohmann Jaiden Stevens (Vohmann) | | PA1 AB0 R1 BB1
+9 Tochatschek Levin (Tochatschek) | 9 | PA2 AB1 BB1 K1 SB1
+9 Mai Duc Khang (Mai) | | PA2 AB1 RBI1 BB1
+
+lineup home
+1 Gimon Abreu Carlos Gerado (Gimon) | 6 | PA4 AB3 R1 H0 BB1 K2 SB1
+2 Del Muro Puente Luis Orlando (Del Muro) | 4 | PA4 AB3 R1 H0 RBI1 HBP1 SB1
+3 Azcuy Perez Maikel Fidel (Azcuy) | 5 | PA4 AB4 R0 H1 RBI1 K1 2B1
+4 Duque Roberto Antonio (Duque) | 2 | PA4 AB4 H1
+5 Leon Guerrero Jordan Kimo (Leon Guerrero) | 9 | PA3 AB3 R2 H2 2B1
+5 Swanson Jonathan David (Swanson) | | PA1 AB1 R1
+6 Nieves Gonzales Elwin Aaron (Nieves) | 8 | PA4 AB3 R2 H2 RBI2 HBP1 SB1 2B1 3B1
+7 Zanev Lyubomir (Zanev) | 7 | PA4 AB4 K1
+8 Valera Simón Yoenys (Valera) | 3 | PA3 AB2 R1 HBP1 K1
+8 Mian Saifali (Mian) | | PA1 AB0 BB1
+8 Kucera Moritz (Kucera) | | PA0 CS1
+8 Lu Ian (Lu) | |
+9 Speck Juri (Speck) | DH | PA3 AB3 R2 H2 K1 SB2
+
+pitchers away
+Granowski Henri | BF22 H5 K2 BB0 HBP2
+Leidinger Fritz | BF13 H3 K4 BB2 HBP1
+
+pitchers home
+Kurzawa Rodriguez Patrich Crichy (Kurzawa) | BF31 H6 K10 BB8 WP2 BK1
+Weber Benjamin (Weber) | BF9 H2 K3 BB2 HBP1 BK1
+
+plays
+T1 | R3 H3 LOB2
+K
+1B
+3B ; 1-H rbi1
+BB
+2B ; 3-H 1-3 rbi1
+GO 5-3
+WP ; 3-H 2-3
+BB
+K
+
+B1 | R0 H0 LOB0
+K
+PO 6
+FO 8
+
+T2 | R0 H0 LOB2
+K
+K
+BB
+BB
+FO 8
+
+B2 | R0 H1 E1 LOB2
+1B
+FO 9
+ROE E4 ; 1-2
+GO 5-3 ; 2-3 1-2
+GO 1-3
+
+T3 | R0 H1 LOB1
+GO 4-3
+1B
+K
+K
+
+B3 | R2 H1 E2 LOB0
+1B
+SB ; 1-2
+ROE E4 ; 2-3
+SB E2 ; 1-3 3-H ne=0/_23/0 "Gimon steals 2B, E2 on the throw; Speck scores, Gimon to 3B"
+GO 6-3 ; 3-H rbi1
+GO 6-3
+GO 6-3
+
+T4 | R0 H0 LOB0
+BB
+SB ; 1-2
+K
+K
+PK 1-4 ; 2-X
+
+SUB away 2 Miquel Mir Pau 4
+B4 | R5 H3 E2 LOB1
+2B
+HBP
+FO 9 ; 2-3 "Fly out F9; Leon Guerrero tags up to 3B"
+SB E6 ; 1-2 3-H ne=1/_23/0 "Nieves steals 2B, E6 on the play; Leon Guerrero scores"
+HBP
+1B ; 2-3 1-2
+K
+ROE E6 ; 3-H 2-H 1-H
+SB ; 1-2
+2B ; 2-H rbi1
+FO 4
+
+T5 | R1 H1 LOB2
+1B
+PH Seegert Steven
+FC 3-6 ; 1-X
+K
+WP ; 1-2
+PB ; 2-3
+BB
+BK ; 3-H 1-2
+BB
+GO 6-3
+
+SUB away 8 Vohmann Jaiden Stevens 7
+POS Seegert Steven 3
+P Leidinger Fritz
+B5 | R2 H2 LOB3
+1B
+2B ; 1-H rbi1
+GO 5-3 ; 2-3
+K
+K-PB ; 3-H
+SB ; 1-2
+BB
+HBP
+K
+
+T6 | R0 H1 E1 LOB2
+PH Mai Duc Khang
+GO 4-3
+1B
+CS-E 2-6 E6 ; 1-2
+GO 6-3 ; 2-3
+BB
+K
+
+SUB home 5 Swanson Jonathan David 9
+SUB away 9 Mai Duc Khang 9
+B6 | R1 H1 E1 LOB1
+FO 6
+ROE E5
+3B ; 1-H rbi1
+K
+PH Mian Saifali
+BB
+PR Kucera Moritz 1
+CS 2-6 ; 1-X
+
+SUB home 8 Lu Ian 4
+POS Del Muro Puente Luis Orlando 5
+POS Azcuy Perez Maikel Fidel 3
+P Weber Benjamin
+T7 | R3 H2 E1 LOB3
+1B
+ROE E6 ; 1-2
+K
+BB
+BB ; rbi1
+K
+1B ; 3-H 2-H 1-2 rbi2
+BK ; 2-3 1-2
+HBP
+K
