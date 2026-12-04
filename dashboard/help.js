@@ -145,7 +145,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       id: 'help-data',
       title: 'Where the numbers come from',
       blocks: [
-        { p: 'Everything is read fresh from the team sheet each time the dashboard opens (↻ reads it again). Nothing is kept on this device apart from the link and your view settings.' },
+        { p: 'Everything comes from the team sheet. This device keeps the link, your view settings and a copy of the last data read, so the dashboard opens at once with that copy and checks the sheet straight away: if anything changed, the numbers update by themselves (↻ checks again). The time at the bottom says when the sheet was last read.' },
         { dl: [
           ['Scoresheet games', 'Games whose official scoresheet has been transcribed into the PlayByPlay tab. They give every plate appearance of both teams, base running, runs and errors, and are the only games with win probability.'],
           ['App-recorded pitches', 'Pitches tapped into the PitchTracker app during a game or live BP: pitch type, in or out of the zone, what the batter did, the count. All the pitch rates (swing, whiff, chase, freeze, strike %…) come only from these. Where a game has both, the app\'s plate appearances are matched to the scoresheet\'s in order within each half-inning.'],

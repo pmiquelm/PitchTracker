@@ -3,7 +3,9 @@
 // It opens from a dashboard link (made in the app: Settings → Team dashboard), which carries the
 // sheet script's address and its read-only viewer key in the #fragment. Browsers never send the
 // fragment to GitHub Pages; the page keeps the two on this device and takes them out of the
-// address bar. Every visit reads the sheet fresh: no data is kept on the device.
+// address bar. The last copy of the sheet's data is kept on the device too (saved.js): the next
+// visit shows it at once and reads the sheet again in the background, and the sheet answers just
+// "unchanged" when nothing has changed since.
 
 import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, sheetCode } from '../js/connect.js';
 import { PITCH_TYPES } from '../js/game.js';
@@ -14,6 +16,7 @@ import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js
 import { BOARDS, leaderboards } from './leaders.js';
 import { ADJUSTED, adjustAll, PRIOR_CHANCES } from './adjust.js';
 import { helpSections } from './help.js';
+import { readSaved, writeSaved, clearSaved } from './saved.js';
 
 const STORE = 'pt-dashboard';
 const PREFS = 'pt-dashboard-prefs';
@@ -26,6 +29,9 @@ let conn = null; // { url, key }
 let model = null;
 let loadedAt = 0;
 let loading = false;
+let dataHash = null; // the sheet's fingerprint of the data on screen
+let newData = false; // the sheet has newer data, held back while a video plays
+let lastLoad = null; // how long the last read took, part by part (shown on the help page)
 const ui = {
   tab: 'games', session: 'game', game: null, hitter: null, pitcher: null, hitTeam: null, pitTeam: null, lbTeam: null, follow: true,
   hitCmp: 'qab', pitCmp: 'strike', hitSort: null, pitSort: null, hitVsSort: null, pitVsSort: null, hitAdjSort: null, pitAdjSort: null,
@@ -197,7 +203,7 @@ async function boot() {
     }
     const same = saved && saved.url === fromLink.url && saved.key === fromLink.key;
     if (!same && !(await confirmSheet(fromLink, saved))) {
-      if (saved) { conn = saved; load(); } else showMessage('Not opened', 'Open the dashboard link again when you want to see it.');
+      if (saved) { conn = saved; start(); } else showMessage('Not opened', 'Open the dashboard link again when you want to see it.');
       return;
     }
     conn = fromLink;
@@ -212,7 +218,7 @@ async function boot() {
     conn = saved;
   }
   if (!conn) { showNoLink(); return; }
-  load();
+  start();
 }
 
 function clearHash() {
@@ -245,7 +251,7 @@ function showNoLink() {
     if (!(await confirmSheet(c, null))) { showNoLink(); return; }
     conn = c;
     writeJson(STORE, conn);
-    load();
+    start();
   };
   input.addEventListener('input', () => input.setCustomValidity(''));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
@@ -265,22 +271,27 @@ function showMessage(title, text, withPaste = false) {
 
 // ---------- reading the sheet ----------
 
-async function fetchData() {
+async function fetchData(have) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const t0 = performance.now();
   try {
     // A text/plain "simple" request: Apps Script answers it without a CORS preflight.
-    const res = await fetch(conn.url, { method: 'POST', body: JSON.stringify({ action: 'dashboard', key: conn.key }), signal: ctrl.signal });
+    const res = await fetch(conn.url, { method: 'POST', body: JSON.stringify({ action: 'dashboard', key: conn.key, have: have || undefined }), signal: ctrl.signal });
+    const t1 = performance.now();
     if (!res.ok) throw new Error(`The sheet answered HTTP ${res.status}`);
+    const text = await res.text();
+    const t2 = performance.now();
     let body;
-    try { body = await res.json(); } catch { throw new Error('The sheet sent back a page instead of data. The script may need deploying again'); }
+    try { body = JSON.parse(text); } catch { throw new Error('The sheet sent back a page instead of data. The script may need deploying again'); }
     if (!body.ok) {
       const err = new Error(body.error === 'No rows' || body.error === 'Wrong token'
         ? "The sheet's script is older than this dashboard: it needs the new Code.gs deployed" : body.error || 'The sheet refused');
       err.code = body.code;
       throw err;
     }
-    return body;
+    const timing = { wait: t1 - t0, download: t2 - t1, parse: performance.now() - t2, bytes: text.length, server: body.ms || null };
+    return { body, timing };
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('The sheet took too long to answer. Try again');
     if (err instanceof TypeError) throw new Error(navigator.onLine === false ? 'No connection' : "Couldn't reach the sheet. Check your connection and try again");
@@ -290,39 +301,126 @@ async function fetchData() {
   }
 }
 
-async function load() {
+const DATA_KEYS = ['pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets'];
+const dataOf = (body) => Object.fromEntries(DATA_KEYS.map((k) => [k, body[k]]));
+
+// Opening: the copy kept on this device first (if there is one for this sheet), then the sheet.
+async function start() {
+  const t0 = performance.now();
+  const saved = await readSaved(conn.url);
+  if (saved && !model) {
+    try {
+      const t1 = performance.now();
+      model = buildModel(saved.data);
+      const t2 = performance.now();
+      dataHash = saved.hash;
+      loadedAt = saved.loadedAt;
+      render();
+      if (!history.state || !history.state.pt) remember({ pt: place(), y: 0 }, false);
+      lastLoad = { at: Date.now(), fromDevice: true, read: t1 - t0, build: t2 - t1, draw: performance.now() - t2 };
+      logLoad();
+    } catch {
+      model = null; // a copy this version can't use: read the sheet as if there were none
+      dataHash = null;
+    }
+  }
+  load();
+}
+
+// Reads the sheet. `asked`: the ↻ button, which always shows what it gets; otherwise (opening,
+// coming back to the page) new data waits while a video plays, so it isn't cut off.
+async function load(asked = false) {
   if (loading) return;
   loading = true;
   if (!model) root.replaceChildren(h('p', { class: 'state', text: 'Reading the sheet…' }));
-  else document.getElementById('refresh')?.setAttribute('disabled', '');
+  else { document.getElementById('refresh')?.setAttribute('disabled', ''); setStatus('Checking the sheet…'); }
   try {
-    const data = await fetchData();
-    model = buildModel(data);
-    loadedAt = Date.now();
-    render();
-    if (!history.state || !history.state.pt) remember({ pt: place(), y: 0 }, false);
+    const { body, timing } = await fetchData(model ? dataHash : null);
+    const done = { at: Date.now(), ...timing, unchanged: !!body.unchanged };
+    if (body.unchanged && model) {
+      loadedAt = Date.now();
+      newData = false;
+      writeSavedTime();
+    } else if (!asked && model && watching()) {
+      newData = true;
+    } else {
+      const data = dataOf(body);
+      const t0 = performance.now();
+      const next = buildModel(data);
+      const t1 = performance.now();
+      const y = window.scrollY;
+      const first = !model;
+      model = next;
+      dataHash = typeof body.hash === 'string' ? body.hash : null;
+      loadedAt = Date.now();
+      newData = false;
+      render();
+      if (!first && !asked) window.scrollTo(0, y); // the same place, with the new numbers
+      Object.assign(done, { build: t1 - t0, draw: performance.now() - t1 });
+      if (first && (!history.state || !history.state.pt)) remember({ pt: place(), y: 0 }, false);
+      if (dataHash) writeSaved({ url: conn.url, hash: dataHash, loadedAt, data });
+      else clearSaved(); // an older script: nothing to check a kept copy against
+    }
+    lastLoad = done;
+    logLoad();
   } catch (err) {
     if (err.code === 'bad_key') {
       writeJson(STORE, null);
+      clearSaved();
       conn = null;
       model = null;
+      dataHash = null;
       destroyPlayer();
       showMessage('This dashboard link no longer works', 'It has been replaced by a new one. Ask whoever runs PitchTracker for the new link.', true);
     } else if (!model) {
       root.replaceChildren(h('main', { class: 'state card narrow' },
         h('h1', { text: "Couldn't read the sheet" }), h('p', { text: err.message }),
-        h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: () => load(), text: 'Try again' }))));
+        h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: () => load(true), text: 'Try again' }))));
     } else {
       setStatus(`Not updated: ${err.message}`, true);
     }
   } finally {
     loading = false;
     document.getElementById('refresh')?.removeAttribute('disabled');
+    if (model && !document.getElementById('status')?.classList.contains('err')) setStatus(statusText());
   }
 }
 
+function writeSavedTime() {
+  readSaved(conn.url).then((rec) => { if (rec && rec.hash === dataHash) writeSaved({ ...rec, loadedAt }); });
+}
+
+const watching = () => { try { return player?.getPlayerState?.() === 1; } catch { return false; } };
+
+function statusText() {
+  return newData ? 'The sheet has new data: ↻ shows it' : `Read from the sheet ${ago(loadedAt)}`;
+}
+
+const msText = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`);
+
+// One line on how long the last read took, for the console and the help page.
+function loadText(l = lastLoad) {
+  if (!l) return '';
+  if (l.fromDevice) return `Shown from this device's copy in ${msText(l.read + l.build + l.draw)} (building the numbers ${msText(l.build)}, drawing ${msText(l.draw)}).`;
+  const sv = l.server;
+  const parts = [`waiting for the sheet ${msText(l.wait)}`];
+  if (sv && typeof sv.total === 'number') {
+    const reads = ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash']
+      .filter((k) => typeof sv[k] === 'number').map((k) => `${k} ${msText(sv[k])}`).join(', ');
+    parts.push(`of which the script took ${msText(sv.total)} (${reads}) and Google ${msText(Math.max(0, l.wait - sv.total))}`);
+  }
+  parts.push(`download ${msText(l.download)} (${Math.round(l.bytes / 1024)} KB)`);
+  if (l.unchanged) parts.push('nothing had changed');
+  else if (l.build !== undefined) parts.push(`building the numbers ${msText(l.build)}`, `drawing ${msText(l.draw)}`);
+  return `Last read of the sheet: ${parts.join('; ')}.`;
+}
+
+function logLoad() {
+  try { console.info(`[dashboard] ${loadText()}`, lastLoad); } catch { /* no console */ }
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && conn && model && Date.now() - loadedAt > STALE_MS) load();
+  if (document.visibilityState === 'visible' && conn && model && (Date.now() - loadedAt > STALE_MS || newData)) load();
 });
 
 function setStatus(text, err = false) {
@@ -384,7 +482,7 @@ function render() {
       onclick: () => go({ tab: id }), text: label,
     }))),
     h('div', { class: 'tools' }, session,
-      h('button', { id: 'refresh', class: 'icon', title: 'Read the sheet again', 'aria-label': 'Refresh', onclick: () => load(), text: '↻' }),
+      h('button', { id: 'refresh', class: 'icon', title: 'Read the sheet again', 'aria-label': 'Refresh', onclick: () => load(true), text: '↻' }),
       h('button', { id: 'help', class: `icon help${ui.tab === 'help' ? ' on' : ''}`, title: 'How the numbers work', 'aria-label': 'How the numbers work',
         'aria-pressed': String(ui.tab === 'help'), onclick: () => (ui.tab === 'help' ? history.back() : openHelp()), text: '?' })));
   const main = h('main', { class: 'page' });
@@ -395,7 +493,7 @@ function render() {
   else if (ui.tab === 'help') renderHelp(main);
   else renderLeaders(main, plays);
   const footer = h('footer', { class: 'foot' },
-    h('span', { id: 'status', text: `Read from the sheet ${ago(loadedAt)}` }),
+    h('span', { id: 'status', text: loading ? 'Checking the sheet…' : statusText() }),
     h('span', { id: 'sheet', class: 'muted' }));
   root.replaceChildren(header, main, footer);
   sheetCode(conn.url).then((c) => { const el = document.getElementById('sheet'); if (el) el.textContent = `Sheet ${c}`; });
@@ -571,7 +669,7 @@ window.addEventListener('resize', () => {
   resizeFrame = requestAnimationFrame(() => { if (model) redraw(); });
 });
 
-setInterval(() => { if (model && !loading && !document.getElementById('status')?.classList.contains('err')) setStatus(`Read from the sheet ${ago(loadedAt)}`); }, 30000);
+setInterval(() => { if (model && !loading && !document.getElementById('status')?.classList.contains('err')) setStatus(statusText()); }, 30000);
 
 function empty(text) {
   return h('p', { class: 'empty', text });
@@ -811,7 +909,8 @@ function renderHelp(main) {
         if (b.model === 're') return reModelTable();
         if (b.model === 'rates') return ratesModelTable();
         return null;
-      })))));
+      }))),
+    lastLoad ? h('p', { class: 'muted small', id: 'load-time', text: loadText() }) : null));
 }
 
 // ---------- leaderboards ----------

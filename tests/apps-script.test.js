@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 
 class FakeSheet {
   constructor(name) { this.name = name; this.cells = []; this.maxCols = 26; this.maxRows = 1000; }
@@ -57,7 +58,10 @@ function load(sheets = {}) {
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k), setProperty: (k, v) => props.set(k, v) }) },
-    Utilities: { sleep: () => { sleeps += 1; if (onSleep) onSleep(); }, getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00' },
+    Utilities: { sleep: () => { sleeps += 1; if (onSleep) onSleep(); }, getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00',
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, text) => [...createHash(alg).update(text, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
+      base64EncodeWebSafe: (bytes) => Buffer.from(bytes.map((b) => b & 255)).toString('base64url') },
     Logger: { log() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
@@ -79,9 +83,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 13);
+  assert.equal(api.doGet().version, 14);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 13, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 14, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -199,7 +203,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 13);
+  assert.equal(res.version, 14);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -436,7 +440,7 @@ test('the tool page explains a refused call from a second signed-in account', ()
 });
 
 // ---- team dashboard ----
-const dash = (api, key) => JSON.parse(JSON.stringify(api.doPost({ postData: { contents: JSON.stringify({ action: 'dashboard', key }) } })));
+const dash = (api, key, have) => JSON.parse(JSON.stringify(api.doPost({ postData: { contents: JSON.stringify({ action: 'dashboard', key, have }) } })));
 
 test('the viewer key needs the token, is made once, and renew replaces it', () => {
   const api = load();
@@ -445,7 +449,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 13]);
+  assert.deepEqual([a.ok, a.version], [true, 14]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -501,6 +505,33 @@ test('the dashboard works on a sheet with no PlayByPlay or video tabs', () => {
   const d = dash(api, key);
   assert.equal(d.ok, true);
   assert.deepEqual([d.pbp.rows, d.videoTimes.rows, d.pitches.rows, d.videos, d.scoresheets], [[], [], [], {}, {}]);
+});
+
+test('the dashboard gets "unchanged" when it already has the same data, and timings either way', () => {
+  const api = load();
+  api.setup();
+  post(api, { rows: [{ id: 'p1', game_id: 'g', batter: 'A', pitch_type: 'FB', result: 'ball' }] });
+  const { key } = post(api, { action: 'viewerKey' });
+  const first = dash(api, key);
+  assert.equal(first.ok, true);
+  assert.match(first.hash, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(first.unchanged, undefined);
+  assert.equal(first.pitches.rows.length, 1);
+  for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
+
+  const again = dash(api, key, first.hash);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 14]);
+  assert.equal(again.pitches, undefined, 'no data sent again');
+  assert.equal(typeof again.ms.total, 'number');
+
+  assert.equal(dash(api, key, 'something else').pitches.rows.length, 1, 'another copy gets everything');
+  // A change anywhere in what is sent (here a cell edited by hand) gives another fingerprint.
+  api.ss.getSheetByName('Pitches').cells[1][api.HEADERS.indexOf('result')] = 'called_strike';
+  const changed = dash(api, key, first.hash);
+  assert.equal(changed.unchanged, undefined);
+  assert.notEqual(changed.hash, first.hash);
+  assert.equal(changed.pitches.rows.length, 1);
+  assert.equal(dash(api, 'wrong', first.hash).code, 'bad_key', 'the key is still checked first');
 });
 
 const SHEET_URL = 'https://bsm.baseball-softball.de/matches/59813/combined_scoresheets/Spiel-10220503-1';
