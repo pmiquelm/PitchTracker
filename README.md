@@ -200,6 +200,9 @@ Bob's at-bat comes after Bob's at-bat), because you stamp when an at-bat starts.
 Keys: **Space** play / pause, **← →** 5 s, **J L** 10 s, **, .** 1 s, **↑ ↓** pick a play, **Backspace** clear its time.
 If a video won't play in the window, keep it open on YouTube, right-click → *Copy video URL at current time*, and paste
 it into the box under the video.
+If the window says *Couldn't read the sheet* or that permission is needed, and you're signed in to several Google
+accounts in that browser: open the sheet in a private (incognito) window with only the editor's account. Google sends
+the window's requests as the browser's first account, which may not be able to edit the sheet.
 
 Times live in their own **VideoTimes** tab, so regenerating PlayByPlay never loses them. If a corrected game file
 moved the plays, a time whose play changed shows **⚠ check**: stamp it again. Don't clear PlayByPlay's `video` header
