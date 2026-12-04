@@ -208,6 +208,14 @@ Times live in their own **VideoTimes** tab, so regenerating PlayByPlay never los
 moved the plays, a time whose play changed shows **⚠ check**: stamp it again. Don't clear PlayByPlay's `video` header
 cell (opening the window puts it back).
 
+### Scoresheet uploads (Claude's scoresheet skill)
+
+The skill in `skills/scoresheet/` sends each checked game straight from its files to the sheet: one request with the
+game's **Scoresheets** row and **PlayByPlay** rows. It uses its own key, which can write those two things and nothing
+else: **PitchTracker → Scoresheet upload key…** shows it, **Replace scoresheet upload key** stops the old one. Put
+it, and the script's `/exec` address, in the cloud environment's settings as `PITCHTRACKER_SCORESHEET_KEY` and
+`PITCHTRACKER_SCRIPT_URL`.
+
 ## The team dashboard
 
 - **Games** (oldest first in the menu): the score, the YouTube video, and every play in at-bat order. Tap a play's ▶ to
@@ -238,6 +246,7 @@ visit and reads the sheet again straight away; the sheet answers just "unchanged
 | **Sheet editors** | Editor access to the sheet | Everything the owner can, including the script and its keys | Remove their access |
 | **Recorders** | The setup link (upload token) | Add pitches, download rosters, make dashboard links | New token: delete `TOKEN` in Script properties, run `setup`, share a new setup link |
 | **The team** | The dashboard link (viewer key) | Read what the dashboard shows | **Settings → Team dashboard → Replace the link…** |
+| **Claude's scoresheet skill** | The scoresheet upload key | Write a transcribed game's Scoresheets row and PlayByPlay rows | **PitchTracker → Replace scoresheet upload key** in the sheet |
 | **Sheet viewers** | View access to the sheet | Read the sheet | Remove their access |
 | **GitHub** | Write access to the repository, and the `apps-script` secrets | Change the app and dashboard; deploy the script | Remove collaborators; revoke clasp at myaccount.google.com/permissions |
 

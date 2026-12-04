@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 
 class FakeSheet {
-  constructor(name) { this.name = name; this.cells = []; this.maxCols = 26; this.maxRows = 1000; }
+  constructor(name) { this.name = name; this.cells = []; this.maxCols = 26; this.maxRows = 1000; this.textCells = new Set(); }
   getName() { return this.name; }
   getLastRow() { return this.cells.length; }
   getLastColumn() { return this.cells.reduce((m, r) => Math.max(m, r.length), 0); }
@@ -16,6 +16,11 @@ class FakeSheet {
   insertColumnsAfter(after, n) { this.maxCols += n; }
   setFrozenRows() {}
   deleteRow(r) { this.cells.splice(r - 1, 1); }
+  deleteRows(r, n) { this.cells.splice(r - 1, n); this.maxRows -= n; }
+  insertRowsAfter(after, n) {
+    if (after < this.cells.length) this.cells.splice(after, 0, ...Array.from({ length: n }, () => []));
+    this.maxRows += n;
+  }
   clear() { this.cells = []; }
   copyTo(ss) { const c = ss.insertSheet(`Copy of ${this.name}`); c.cells = this.cells.map((r) => r.slice()); return c; }
   setName(n) { this.name = n; return this; }
@@ -36,7 +41,7 @@ class FakeSheet {
       setValue: (v) => range.setValues([[v]]),
       setFormula: (f) => range.setValues([[f]]),
       setFontWeight: () => range,
-      setNumberFormat: () => range,
+      setNumberFormat: (f) => { if (f === '@') for (let i = 0; i < nRows; i++) for (let j = 0; j < nCols; j++) sheet.textCells.add(`${row + i},${col + j}`); return range; },
     };
     return range;
   }
@@ -83,9 +88,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 14);
+  assert.equal(api.doGet().version, 15);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 14, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 15, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -203,7 +208,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 14);
+  assert.equal(res.version, 15);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -449,7 +454,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 14]);
+  assert.deepEqual([a.ok, a.version], [true, 15]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -520,7 +525,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 14]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 15]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
@@ -611,4 +616,112 @@ test('live score: the camera can wait for the next state instead of asking again
   const b2 = api.sleeps();
   assert.equal(read({ since: 0, wait: 20 }).live.balls, 1);
   assert.equal(api.sleeps(), b2);
+});
+
+// ---- Scoresheet upload ----
+const G2 = '2026-04-25- @ WOLFSBURG GAME 1';
+const CARD_HEADERS = ['game_id', 'date', 'away', 'home', 'final', 'source', 'status', 'notation', 'open_questions',
+  'added_at', 'updated_at', 'scoresheet_url'];
+const sheetUpload = (api, game, rows, card = {}, key = 'sk') => api.doPost({ postData: { contents: JSON.stringify({
+  action: 'scoresheet', key, game_id: game, pbp: { header: PBP_HEADERS, rows },
+  scoresheet: { date: '2026-04-11', final: "'7-10", status: 'checked', notation: 'game: ' + game, added_at: '2026-12-04', updated_at: '2026-12-04', ...card },
+}) } });
+const withSheets = (pbp, cards = []) => {
+  const api = load({ PlayByPlay: [[...PBP_HEADERS, '={"video"; x}'], ...pbp], Scoresheets: [CARD_HEADERS.slice(), ...cards],
+    VideoTimes: [['game_id', 'event_seq', 'event_code', 'batter', 'seconds', 'link', 'label', 'updated_at']] });
+  api.props.set('SCORESHEET_KEY', 'sk');
+  return api;
+};
+const g2Rows = (n) => Array.from({ length: n }, (_, i) => pbpRow(G2, '2026-04-25', i + 1, 'top', 'Baer Elon', 'K', 'Strikeout'));
+
+test('scoresheet upload needs its own key: not the token, not the viewer key', () => {
+  const api = withSheets(pbpGame1());
+  const before = JSON.stringify(api.ss.sheets.map((s) => s.cells));
+  assert.equal(sheetUpload(api, G2, g2Rows(2), {}, 'tok').code, 'bad_key');
+  assert.equal(sheetUpload(api, G2, g2Rows(2), {}, '').code, 'bad_key');
+  api.props.delete('SCORESHEET_KEY');
+  assert.equal(sheetUpload(api, G2, g2Rows(2), {}, 'undefined').code, 'bad_key');
+  assert.equal(JSON.stringify(api.ss.sheets.map((s) => s.cells)), before, 'nothing written');
+});
+
+test('a new game goes below the last game, with its Scoresheets row; the video formula is untouched', () => {
+  const api = withSheets(pbpGame1(), [[G1, '2026-04-11', 'Skylarks', 'Flamingos', '7-10', '', 'checked', 'game: x', '', '2026-11-25', '2026-11-25', '']]);
+  const r = sheetUpload(api, G2, g2Rows(3), { away: 'Roadrunners', home: 'Wolfsburg', final: "'3-4", status: 'open questions' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.pbp, { first: 6, last: 8, rows: 3, replaced: 0 });
+  assert.deepEqual(r.scoresheet, { row: 3, added: true });
+  const pbp = api.ss.getSheetByName('PlayByPlay');
+  assert.deepEqual(pbp.cells.slice(5).map((x) => [x[0], x[2], x[40]]), [[G2, 1, undefined], [G2, 2, undefined], [G2, 3, undefined]]);
+  assert.match(pbp.cells[0][40], /^=\{"video"/);
+  const card = api.ss.getSheetByName('Scoresheets');
+  assert.deepEqual(Array.from(card.cells[2].slice(0, 11)), [G2, '2026-04-11', 'Roadrunners', 'Wolfsburg', '3-4', undefined, 'open questions',
+    'game: ' + G2, undefined, '2026-12-04', '2026-12-04']);
+  assert.ok(card.textCells.has('3,5'), 'final is formatted as text, without the apostrophe');
+});
+
+test('a corrected game replaces its rows in place, growing or shrinking its block', () => {
+  const rows = [...g2Rows(3), ...pbpGame1()].map((r) => r.slice());
+  const api = withSheets(rows, [[G2, '', '', '', '', '', '', 'old', '', '2026-11-30', '2026-11-30', 'keep me']]);
+  let r = sheetUpload(api, G2, g2Rows(5));
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.pbp, { first: 2, last: 6, rows: 5, replaced: 3 });
+  const pbp = api.ss.getSheetByName('PlayByPlay');
+  assert.deepEqual(pbp.cells.slice(1).map((x) => x[0] + '#' + x[2]),
+    [1, 2, 3, 4, 5].map((n) => G2 + '#' + n).concat([1, 2, 3, 4].map((n) => G1 + '#' + n)), 'the next game is moved down, not overwritten');
+  r = sheetUpload(api, G2, g2Rows(2));
+  assert.deepEqual(r.pbp, { first: 2, last: 3, rows: 2, replaced: 5 });
+  assert.deepEqual(pbp.cells.slice(1).map((x) => x[0] + '#' + x[2]), [G2 + '#1', G2 + '#2'].concat([1, 2, 3, 4].map((n) => G1 + '#' + n)));
+  const card = api.ss.getSheetByName('Scoresheets').cells;
+  assert.equal(card.length, 2, 'the row is replaced, not added');
+  assert.deepEqual([card[1][7], card[1][9], card[1][11]], ['game: ' + G2, '2026-11-30', 'keep me'], 'added_at and unsent columns are kept');
+});
+
+test('scoresheet upload checks everything before writing anything', () => {
+  const api = withSheets(pbpGame1());
+  const before = JSON.stringify(api.ss.sheets.map((s) => s.cells));
+  const bad = [
+    [G2, [pbpRow(G1, '2026-04-11', 1, 'top', 'x', 'K', 'Strikeout')], {}, /not from/],
+    [G2, [g2Rows(1)[0].slice(1)], {}, /values, not 40/],
+    [G2, [], {}, /Between 1 and/],
+    [G2, g2Rows(1), { nope: 1 }, /Scoresheets has no nope column/],
+    [G2, g2Rows(1), { game_id: G1 }, /another game/],
+    ['', g2Rows(1), {}, /No game_id/],
+  ];
+  for (const [game, rows, card, re] of bad) {
+    const r = sheetUpload(api, game, rows, card);
+    assert.equal(r.ok, false);
+    assert.match(r.error, re);
+  }
+  const r = api.doPost({ postData: { contents: JSON.stringify({ action: 'scoresheet', key: 'sk', game_id: G2,
+    pbp: { header: [...PBP_HEADERS.slice(0, 39), 'video'], rows: [g2Rows(1)[0]] }, scoresheet: {} }) } });
+  assert.match(r.error, /PlayByPlay has no video column to write/, 'the video column is never written');
+  assert.equal(JSON.stringify(api.ss.sheets.map((s) => s.cells)), before);
+  // A game split across the tab is refused rather than guessed at
+  const split = withSheets([g2Rows(1)[0], pbpGame1()[0], g2Rows(2)[1]]);
+  assert.match(sheetUpload(split, G2, g2Rows(2)).error, /not together/);
+});
+
+test('scoresheet upload adds rows when the tab is full, and keeps base states as text', () => {
+  const api = withSheets(pbpGame1());
+  api.ss.getSheetByName('PlayByPlay').maxRows = 5;
+  const rows = g2Rows(4);
+  rows[1][PBP_HEADERS.indexOf('base_state_before')] = "'1 2 3";
+  const r = sheetUpload(api, G2, rows);
+  assert.equal(r.ok, true, r.error);
+  const pbp = api.ss.getSheetByName('PlayByPlay');
+  assert.equal(pbp.maxRows, 9);
+  assert.equal(pbp.cells[6][PBP_HEADERS.indexOf('base_state_before')], '1 2 3');
+  assert.ok(pbp.textCells.has(`7,${PBP_HEADERS.indexOf('base_state_before') + 1}`));
+});
+
+test('scoresheet upload lists the video stamps whose play changed', () => {
+  const api = withSheets(pbpGame1());
+  api.setVideoTime(G1, 2, 50, LINK); // 1B Leidinger Max
+  api.setVideoTime(G1, 4, 90, LINK);
+  const fixed = pbpGame1();
+  fixed.splice(1, 0, pbpRow(G1, '2026-04-11', 2, 'top', 'Leidinger Max', 'WP', 'Wild pitch', 0));
+  fixed.forEach((x, i) => { x[2] = i + 1; });
+  const r = sheetUpload(api, G1, fixed);
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.staleVideo.map((s) => [s.event_seq, s.now.split('|')[0]]), [[2, 'WP'], [4, 'SB']]);
 });
