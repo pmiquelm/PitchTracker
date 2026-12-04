@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 12;
+const VERSION = 13;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -784,10 +784,21 @@ function halfName(p) {
 function status(text, err) { $('status').textContent = text || ''; $('status').className = err ? 'err' : ''; }
 function msg(text) { $('msg').textContent = text || ''; $('msg').style.display = text ? 'flex' : 'none'; }
 function focusList() { $('list').focus(); }
+// Signed in to several Google accounts, the window's calls can go out as the browser's first
+// account instead of the one using the sheet, and Google refuses them ("Authorization is
+// required…", in the browser's language). Nothing in the script can fix that; say what to do.
+var ACCOUNTS_HINT = 'Signed in to several Google accounts? Open the sheet in a private (incognito) window, sign in with only the account that can edit it, and try again.';
+function isAuthError(e) {
+  return /authori[sz]ation|permission|berechtigung|autori[sz]a|permiso|autoris/i.test((e && e.message) || String(e));
+}
+function errorText(e) {
+  var text = (e && e.message) || String(e);
+  return isAuthError(e) ? text + ' ' + ACCOUNTS_HINT : text;
+}
 function run(fn, args, ok, fail) {
   var r = google.script.run
     .withSuccessHandler(ok)
-    .withFailureHandler(function (e) { status((e && e.message) || String(e), true); if (fail) fail(e); });
+    .withFailureHandler(function (e) { status(errorText(e), true); if (fail) fail(e); });
   r[fn].apply(r, args);
 }
 
@@ -809,7 +820,7 @@ function loadGames() {
     var first = games.filter(function (g) { return g.stamped < g.events; })[0] || games[0];
     sel.value = first.id;
     openGame(first.id);
-  }, function () { msg("Couldn't read the sheet."); });
+  }, function (e) { msg("Couldn't read the sheet." + (isAuthError(e) ? ' ' + ACCOUNTS_HINT : '')); });
 }
 function currentGame() { return S.games.filter(function (g) { return g.id === S.game; })[0]; }
 function updateCount() {

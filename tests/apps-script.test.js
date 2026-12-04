@@ -79,9 +79,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 12);
+  assert.equal(api.doGet().version, 13);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 12, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 13, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -199,7 +199,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 12);
+  assert.equal(res.version, 13);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -413,6 +413,28 @@ test('the tool page has no template-literal holes and its script parses', () => 
   assert.match(script, /var m = s.match\(\/\[\?&#\]t=\(\\d\+\)/, 'backslashes kept');
 });
 
+test('the tool page explains a refused call from a second signed-in account', () => {
+  const gs = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+  const html = gs.slice(gs.indexOf('const VIDEO_TOOL_HTML = String.raw`'));
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(html, ctx);
+  const script = vm.runInContext('VIDEO_TOOL_HTML', ctx).match(/<script>([\s\S]*?)<\/script>/)[1];
+  const page = {};
+  vm.createContext(page);
+  vm.runInContext(script.slice(script.indexOf('var ACCOUNTS_HINT'), script.indexOf('function run(')), page);
+  const hint = /private \(incognito\) window/;
+  ['ScriptError: Authorization is required to perform that action.',
+    'Für die Ausführung dieser Aktion ist eine Berechtigung erforderlich.',
+    'You do not have permission to perform that action.'].forEach((m) => {
+    assert.ok(page.isAuthError(new Error(m)), m);
+    assert.match(page.errorText(new Error(m)), hint);
+  });
+  const busy = 'The sheet is busy (an upload is running). Try again';
+  assert.equal(page.isAuthError(new Error(busy)), false);
+  assert.equal(page.errorText(new Error(busy)), busy);
+});
+
 // ---- team dashboard ----
 const dash = (api, key) => JSON.parse(JSON.stringify(api.doPost({ postData: { contents: JSON.stringify({ action: 'dashboard', key }) } })));
 
@@ -423,7 +445,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 12]);
+  assert.deepEqual([a.ok, a.version], [true, 13]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
