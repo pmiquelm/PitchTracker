@@ -227,7 +227,8 @@ cell (opening the window puts it back).
   initials as you scroll sideways.
 
 Games with a transcribed scoresheet show its plays (with the app's pitches matched to each plate appearance); other
-games and live BP show the app's own plate appearances. The data is read fresh on every visit.
+games and live BP show the app's own plate appearances. The dashboard opens with the copy it kept from the last
+visit and reads the sheet again straight away; the sheet answers just "unchanged" when nothing changed.
 
 ## Access at a glance
 

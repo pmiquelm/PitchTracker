@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 13;
+const VERSION = 14;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -337,18 +337,32 @@ function dashboard_(body) {
     return json({ ok: false, code: 'bad_key', error: 'This dashboard link has been replaced. Ask for the new one' });
   }
   try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    return json({
-      ok: true,
-      version: VERSION,
-      at: new Date().toISOString(),
-      pitches: readTab_(ss, SHEET_NAME, DASH_PITCH_COLUMNS, true),
-      pas: readTab_(ss, PA_SHEET_NAME, DASH_PA_COLUMNS, true),
-      pbp: readTab_(ss, PBP_SHEET_NAME, null, false),
-      videoTimes: readTab_(ss, VIDEO_TIMES_SHEET_NAME, DASH_VIDEO_TIME_COLUMNS, false),
-      videos: readVideoLinks_(ss),
-      scoresheets: readScoresheetLinks_(ss),
-    });
+    const start = Date.now();
+    const ms = {};
+    const timed = (name, fn) => { const t = Date.now(); const v = fn(); ms[name] = Date.now() - t; return v; };
+    const ss = timed('open', () => SpreadsheetApp.getActiveSpreadsheet());
+    const data = {
+      pitches: timed('pitches', () => readTab_(ss, SHEET_NAME, DASH_PITCH_COLUMNS, true)),
+      pas: timed('pas', () => readTab_(ss, PA_SHEET_NAME, DASH_PA_COLUMNS, true)),
+      pbp: timed('pbp', () => readTab_(ss, PBP_SHEET_NAME, null, false)),
+      videoTimes: timed('videoTimes', () => readTab_(ss, VIDEO_TIMES_SHEET_NAME, DASH_VIDEO_TIME_COLUMNS, false)),
+      videos: timed('videos', () => readVideoLinks_(ss)),
+      scoresheets: timed('scoresheets', () => readScoresheetLinks_(ss)),
+    };
+    // A fingerprint of the data: a dashboard that already has this copy (it sends `have`) gets
+    // "unchanged" instead of everything again. Every way the sheet can change (uploads, the
+    // video tool, hand edits, the Sheets API) shows up here, because it's worked out from what
+    // was just read.
+    const t = Date.now();
+    const text = JSON.stringify(data);
+    const hash = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+    ms.hash = Date.now() - t;
+    ms.total = Date.now() - start;
+    const head = { ok: true, version: VERSION, at: new Date().toISOString(), hash: hash, ms: ms };
+    if (body.have === hash) { head.unchanged = true; return json(head); }
+    // The data is already text: put it next to the head without stringifying it again.
+    return ContentService.createTextOutput(JSON.stringify(head).slice(0, -1) + ',' + text.slice(1))
+      .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return json({ ok: false, error: String(err) });
   }

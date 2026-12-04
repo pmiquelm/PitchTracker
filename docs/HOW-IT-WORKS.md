@@ -922,7 +922,18 @@ sends, each as `{cols, rows}`, with columns found by their header name so moved 
   exactly that shape are sent ([`scoresheetUrl`](../apps-script/Code.gs)), and the page checks again before making one
   a link. The Games tab shows it at the very bottom of the game.
 
-Nothing is kept on the device. The page reads again when it comes back to the screen after 5 minutes, or on ↻.
+With it the script sends `hash`, a SHA-256 fingerprint of exactly that data, and `ms`, how long each part of the
+read took. The page keeps the last data with its fingerprint on the device ([`saved.js`](../dashboard/saved.js),
+IndexedDB, only for the sheet it was read from), so the next visit shows that copy at once and then reads the sheet
+with `have: <fingerprint>`. If nothing changed the script answers `unchanged: true` without the data, and the page
+only updates its "Read from the sheet" time. The fingerprint is worked out from what was just read, so any change
+counts, whoever made it (an upload, the video tool, a hand edit, the Sheets API). New data found in the background
+replaces the page in place, at the same scroll position, unless a video is playing: then the footer says so and ↻
+shows it. A link that stops working (`bad_key`) also deletes the kept copy.
+
+The page reads again when it comes back to the screen after 5 minutes, or on ↻. How long the last read took (the
+script's time per tab, Google's own time, the download, building the numbers and drawing) is logged to the console and
+shown at the bottom of the "How the numbers work" page.
 
 ### 9.4 Plays, and the at-bat order
 
