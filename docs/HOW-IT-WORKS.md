@@ -1026,7 +1026,10 @@ them going; ties share a rank. Names are the scoresheet's where a game has one (
 **Worked-out times.** A game streamed by BaseballCam has its video's start time (7.8). A play nobody stamped then starts
 `AUTO_VIDEO_LEAD_SECONDS` (10 s) before the scorer recorded its first pitch (with no pitch, its result), plus the game's
 `adjust_seconds`. The scorer taps a few seconds after the pitch, and the 10 s cover the batter stepping in, so ▶ lands
-just before the pitch. Plays between pitches (steals, pickoffs) have no pitch of their own and get none; a play before the
+just before the pitch. Plays between pitches (steals, pickoffs) have no pitch of their own and get none. In a scoresheet game the pitches come
+through the n-th-to-n-th pairing (9.4): in a half-inning where the app has a different number of plate appearances
+(one missed in the middle shifts every later pair), the pairs get no time from the first one whose batters' names share
+no word (`sameBatter`); they keep their pitches as before; a play before the
 video started gets none either. A time stamped by hand always wins. It's only as close as the scorer's taps, and assumes
 the video's second 0 is the first frame sent (YouTube may start it a moment later): `adjust_seconds` fixes a game that's
 off by the same amount throughout.

@@ -230,6 +230,23 @@ test('video times are worked out from the stream start where nobody stamped one'
   assert.equal(autoVideoTime({ pitches: [{ at: t(3) }] }, { at: START, adjust: 0 }), null);
   assert.equal(autoVideoTime({ pitches: [], at: t(100) }, { at: START, adjust: 0 }), 90, 'no pitch: when the result was recorded');
   assert.equal(autoVideoTime({ pitches: [{ at: null }] }, { at: START, adjust: 0 }), null);
+  // The top of the 1st has three plate appearances on the scoresheet and only the first two in the app:
+  // those two still pair up by name, so they keep their times (checked above).
+  // In the bottom of the 1st the app missed Speck and has only Gimon: paired with Speck's plate
+  // appearance, the names disagree, so no time from there on (rather than Gimon's time on Speck's).
+  const row = (c0, o) => c0.map((c) => o[c] ?? '');
+  const extra = { ...data,
+    pas: { ...data.pas, rows: [...data.pas.rows, row(data.pas.cols, { game_id: G, inning: 1, half: 'bottom', pa_number: 3, batter: 'Gimon', result: 'GO' })] },
+    pitches: { ...data.pitches, rows: [...data.pitches.rows, row(cols, pitch(G, 3, 1, 'FB', 'IN', 'IN_PLAY', 'in_play', { half: 'bottom', recorded_at: t(1500) }))] },
+    videoStarts: { [G]: { at: START, adjust: 0 } } };
+  const g2 = buildModel(extra).games.find((g) => g.id === G);
+  assert.equal(g2.plays.find((p) => p.seq === 5).pitches.length, 1, 'still gets the pitches, as before');
+  assert.equal(g2.plays.find((p) => p.seq === 5).video, null);
+  assert.equal(g2.plays.find((p) => p.seq === 6).video, null);
+  assert.equal(g2.plays.find((p) => p.seq === 2).video, 1390, 'other half-innings keep theirs');
+  // Named the same, the pairing is trusted even though the counts differ.
+  extra.pas.rows[extra.pas.rows.length - 1] = row(data.pas.cols, { game_id: G, inning: 1, half: 'bottom', pa_number: 3, batter: 'Speck', result: 'BB' });
+  assert.equal(buildModel(extra).games.find((g) => g.id === G).plays.find((p) => p.seq === 5).video, 1490);
   // Live BP works the same; a game without a start time gets nothing worked out.
   data.videoStarts = { '2026-05-01 BP': { at: START - 20000, adjust: 0 } };
   const m = buildModel(data);

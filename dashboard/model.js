@@ -91,6 +91,13 @@ export function autoVideoTime(play, start) {
   return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
 }
 
+// Whether two spellings of a batter's name share a word ("Max" and "Leidinger Max").
+function sameBatter(a, b) {
+  const words = (v) => text(v).toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 1);
+  const x = new Set(words(a));
+  return words(b).some((w) => x.has(w));
+}
+
 // Plays in at-bat order. The scoresheet numbers plays as they happen, so a steal during Bob's
 // at-bat comes before Bob's plate appearance. Video times mark when an at-bat starts, so lists show
 // each plate appearance first, then the plays during it. Plays after the last plate appearance of a
@@ -149,6 +156,11 @@ export function buildModel(data) {
   const values = valuePlays(pbp, runModel);
 
   const plays = [];
+  // Scoresheet plays whose pairing with the app's plate appearance is in doubt: in a half-inning where
+  // the app has a different number of them, from the first pair whose batters' names don't agree on.
+  // (A plate appearance the app missed shifts every later pair onto another batter's pitches.) They
+  // keep their pitches, as before, but get no worked-out video time.
+  const doubtful = new Set();
   const pbpByGame = groupBy(pbp.filter((e) => text(e.game_id)), (e) => text(e.game_id));
   const appPasByGame = groupBy(appPas.filter((p) => text(p.game_id)), (p) => text(p.game_id));
 
@@ -158,6 +170,8 @@ export function buildModel(data) {
     const app = (appPasByGame.get(game) || []).filter((p) => text(p.result))
       .sort((a, b) => (num(a.pa_number) ?? 0) - (num(b.pa_number) ?? 0));
     const appByHalf = groupBy(app, (p) => halfKey(p.inning, p.half));
+    const pbpPasByHalf = groupBy(events.filter((e) => yes(e.is_pa)), (e) => halfKey(e.inning, e.half));
+    const broken = new Set(); // half-innings where a pair's names disagreed
     const seen = new Map();
     const gamePlays = [];
     for (const e of events) {
@@ -169,6 +183,10 @@ export function buildModel(data) {
         seen.set(k, i + 1);
         const a = (appByHalf.get(k) || [])[i];
         if (a) pitches = pitchesFor(game, a.pa_number);
+        if ((appByHalf.get(k)?.length ?? 0) !== (pbpPasByHalf.get(k)?.length ?? 0)) {
+          if (!a || !sameBatter(a.batter, e.batter)) broken.add(k);
+          if (broken.has(k)) doubtful.add(`${game}|${text(e.event_seq)}`);
+        }
       }
       const code = text(e.event_code);
       const t = videoAt.get(`${game}|${text(e.event_seq)}`);
@@ -238,6 +256,7 @@ export function buildModel(data) {
   // Times stamped by hand win; the others are worked out from the stream's start, if known.
   for (const p of plays) {
     if (p.video !== null || !Object.hasOwn(videoStarts, p.game)) continue;
+    if (p.source === 'pbp' && doubtful.has(`${p.game}|${p.seq}`)) continue;
     p.video = autoVideoTime(p, videoStarts[p.game]);
     if (p.video !== null) p.videoAuto = true;
   }
