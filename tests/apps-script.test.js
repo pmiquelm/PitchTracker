@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
+import { DATA_KEYS } from '../dashboard/model.js';
 
 class FakeSheet {
   constructor(name) { this.name = name; this.cells = []; this.maxCols = 26; this.maxRows = 1000; this.textCells = new Set(); }
@@ -503,6 +504,14 @@ test('the dashboard gets every tab by header name, without deleted rows or the v
   assert.equal(d.pbp.rows.length, 4);
   assert.deepEqual(objects(d.videoTimes).map((v) => [v.game_id, v.event_seq, v.seconds]), [[G1, 2, 75]]);
   assert.deepEqual(d.videos, { [G1]: 'https://www.youtube.com/watch?v=abcDEF12345' });
+});
+
+test("the dashboard page keeps every part of the script's answer", () => {
+  const api = load();
+  api.setup();
+  const { key } = post(api, { action: 'viewerKey' });
+  const parts = Object.keys(dash(api, key)).filter((k) => !['ok', 'version', 'at', 'hash', 'ms'].includes(k));
+  assert.deepEqual(parts.sort(), [...DATA_KEYS].sort());
 });
 
 test('the dashboard works on a sheet with no PlayByPlay or video tabs', () => {
