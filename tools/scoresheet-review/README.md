@@ -10,9 +10,10 @@ Not part of the app: nothing here is served or loaded by PitchTracker.
 
 - Page images: the artifact's asset store (`/_blob/<id>`).
 - `games/<key>` documents in the artifact database (key = BSM game number, e.g. `10220101-2`):
-  `game_id, date, away, home, final, status, bsm_url, pages[{img, asset_id, w, h, bats, grid{x[11], y[10]}}],
+  `game_id, date, away, home, final, status, bsm_url, video, pages[{img, asset_id, w, h, bats, grid{x[11], y[10]}}],
   items[{id, kind question|note, num, text, pins[{page, x, y, where}]}]`. Pin `x`/`y` are fractions of the page image.
-  Only editors can write games.
+  Only editors can write games. `video` (the game's YouTube link, from the Videos tab) is only used to group the
+  dropdown: Skylarks games with a video, then the other Skylarks games, then everyone else.
 - `answers/<item id>`: `{text, by, at, game, game_id, question}` written by the page. Read them with
   `ArtifactData list answers`, apply them to the game file as usual (scoresheet skill, step 4), then rebuild that game.
 
@@ -20,7 +21,8 @@ Not part of the app: nothing here is served or loaded by PitchTracker.
 
 Run from a work directory (scripts use relative paths). Needs `BSM_EMAIL` / `BSM_PASSWORD` in the environment.
 
-1. `scoresheets.json`: the Scoresheets tab values (A2:L) from the Google Sheets connector (`get_values`).
+1. `scoresheets.json`: the Scoresheets tab values (A2:L) from the Google Sheets connector (`get_values`), and
+   `videos.json`: the Videos tab values (A1:B), so rebuilt games keep their `video` link.
 2. Write each row's `notation` to `games/gNN.txt` (NN = row index) and run the scoresheet skill's
    `scoresheet.py rows games/gNN.txt games/gNN.json` on each.
 3. `python3 bsm_fetch.py pdfs <scoresheet_url>.pdf ...`: signs in to BSM and downloads the PDFs.
