@@ -1,7 +1,7 @@
 // The team dashboard's numbers (dashboard/model.js), from data shaped like the script sends it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder } from '../dashboard/model.js';
+import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS } from '../dashboard/model.js';
 
 const tab = (cols, rows) => ({ cols, rows: rows.map((r) => cols.map((c) => r[c] ?? '')) });
 const PBP_COLS = ['game_id', 'date', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team', 'batter', 'pitcher',
@@ -201,4 +201,38 @@ test('each game carries its scoresheet link, only when it is a federation scores
     'https://evil.example/matches/1/combined_scoresheets/Spiel-1-1', `${URL_OK}?x`, 42, null]) {
     assert.equal(scoresheetLink(bad), null, String(bad));
   }
+});
+
+test('video times are worked out from the stream start where nobody stamped one', () => {
+  const START = Date.parse('2026-04-11T14:00:00Z');
+  const t = (sec) => START / 1000 + sec; // seconds since 1970, `sec` after the video starts
+  const data = sample();
+  const cols = [...PITCH_COLS, 'recorded_at'];
+  data.pitches = tab(cols, [
+    pitch(G, 1, 1, 'FB', 'IN', 'TAKE', 'called_strike', { recorded_at: t(1290) }),
+    pitch(G, 1, 2, 'CB', 'OUT', 'SWING', 'swinging_strike', { recorded_at: t(1310) }),
+    pitch(G, 2, 1, 'FB', 'IN', 'IN_PLAY', 'in_play', { recorded_at: t(1400) }),
+    pitch('2026-05-01 BP', 1, 1, 'FB', 'OUT', 'TAKE', 'ball', { session_type: 'bp', recorded_at: t(5) }),
+  ]);
+  data.pas = { cols: [...PA_COLS, 'recorded_at'], rows: data.pas.rows.map((r) => [...r, '']) };
+  data.videoStarts = { [G]: { at: START, adjust: 0 } };
+  const game = buildModel(data).games.find((g) => g.id === G);
+  const play = (seq) => game.plays.find((p) => p.seq === seq);
+  assert.equal(play(1).video, 1292, 'stamped by hand: kept');
+  assert.equal(play(1).videoAuto, undefined);
+  assert.equal(play(2).video, 1400 - AUTO_VIDEO_LEAD_SECONDS, 'from its first pitch');
+  assert.equal(play(2).videoAuto, true);
+  assert.equal(play(3).video, null, 'a steal has no pitch of its own');
+  assert.equal(game.timed, 3);
+  // The hand adjustment moves every worked-out time; a play before the video started gets none.
+  data.videoStarts[G].adjust = -5;
+  assert.equal(buildModel(data).games.find((g) => g.id === G).plays.find((p) => p.seq === 2).video, 1385);
+  assert.equal(autoVideoTime({ pitches: [{ at: t(3) }] }, { at: START, adjust: 0 }), null);
+  assert.equal(autoVideoTime({ pitches: [], at: t(100) }, { at: START, adjust: 0 }), 90, 'no pitch: when the result was recorded');
+  assert.equal(autoVideoTime({ pitches: [{ at: null }] }, { at: START, adjust: 0 }), null);
+  // Live BP works the same; a game without a start time gets nothing worked out.
+  data.videoStarts = { '2026-05-01 BP': { at: START - 20000, adjust: 0 } };
+  const m = buildModel(data);
+  assert.equal(m.games.find((g) => g.id === '2026-05-01 BP').plays[0].video, 15);
+  assert.equal(m.games.find((g) => g.id === G).plays.find((p) => p.seq === 2).video, null);
 });

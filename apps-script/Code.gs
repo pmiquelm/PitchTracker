@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 15;
+const VERSION = 16;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -317,9 +317,9 @@ function json(obj) {
 const VIEW_KEY_PROPERTY = 'VIEW_KEY';
 const DASH_PITCH_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
   'pitch_number', 'pitch_in_pa', 'batter', 'pitcher', 'balls_before', 'strikes_before', 'pitch_type',
-  'zone', 'action', 'result', 'pa_end', 'session_type'];
+  'zone', 'action', 'result', 'pa_end', 'session_type', 'recorded_at'];
 const DASH_PA_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
-  'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'session_type'];
+  'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'session_type', 'recorded_at'];
 const DASH_VIDEO_TIME_COLUMNS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds'];
 
 // The current viewer key, made the first time it's asked for. `renew` replaces it.
@@ -343,12 +343,15 @@ function dashboard_(body) {
     const ms = {};
     const timed = (name, fn) => { const t = Date.now(); const v = fn(); ms[name] = Date.now() - t; return v; };
     const ss = timed('open', () => SpreadsheetApp.getActiveSpreadsheet());
+    const videos = timed('videos', () => readVideoRows_(ss));
     const data = {
       pitches: timed('pitches', () => readTab_(ss, SHEET_NAME, DASH_PITCH_COLUMNS, true)),
       pas: timed('pas', () => readTab_(ss, PA_SHEET_NAME, DASH_PA_COLUMNS, true)),
       pbp: timed('pbp', () => readTab_(ss, PBP_SHEET_NAME, null, false)),
       videoTimes: timed('videoTimes', () => readTab_(ss, VIDEO_TIMES_SHEET_NAME, DASH_VIDEO_TIME_COLUMNS, false)),
-      videos: timed('videos', () => readVideoLinks_(ss)),
+      videos: videoLinksOf_(videos),
+      // When each streamed game's video starts, so the dashboard can work out its plays' times.
+      videoStarts: videoStartsOf_(videos),
       scoresheets: timed('scoresheets', () => readScoresheetLinks_(ss)),
     };
     // A fingerprint of the data: a dashboard that already has this copy (it sends `have`) gets
@@ -372,7 +375,7 @@ function dashboard_(body) {
 
 // A tab as {cols, rows}: the given columns (or all, except PlayByPlay's video formula), found by
 // header name, so a moved column never mixes data up. Rows without a game and deleted rows are
-// left out; dates become 'yyyy-MM-dd'.
+// left out; dates become 'yyyy-MM-dd', except recorded_at: seconds since 1970, for video times.
 function readTab_(ss, name, wanted, dropDeleted) {
   const sheet = ss.getSheetByName(name);
   const lastRow = sheet ? sheet.getLastRow() : 0;
@@ -391,9 +394,15 @@ function readTab_(ss, name, wanted, dropDeleted) {
     const row = values[r];
     if (game < 0 || !cellText(row[game])) continue;
     if (deleted >= 0 && (row[deleted] === true || cellText(row[deleted]).toUpperCase() === 'TRUE')) continue;
-    rows.push(at.map((i) => (i < 0 ? '' : dashValue_(row[i], tz))));
+    rows.push(at.map((i, j) => (i < 0 ? '' : cols[j] === 'recorded_at' ? epochSeconds_(row[i]) : dashValue_(row[i], tz))));
   }
   return { cols: cols, rows: rows };
+}
+
+// A date cell (or text a date can be read from) as whole seconds since 1970; '' if it isn't one.
+function epochSeconds_(v) {
+  const ms = v && typeof v.getTime === 'function' ? v.getTime() : typeof v === 'number' ? NaN : Date.parse(cellText(v));
+  return Number.isFinite(ms) ? Math.round(ms / 1000) : '';
 }
 
 function dashValue_(v, tz) {
@@ -418,7 +427,11 @@ const PBP_SHEET_NAME = 'PlayByPlay';
 const VIDEO_TIMES_SHEET_NAME = 'VideoTimes';
 const VIDEO_TIMES_HEADERS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds', 'link', 'label', 'updated_at'];
 const VIDEO_LINKS_SHEET_NAME = 'Videos';
-const VIDEO_LINKS_HEADERS = ['game_id', 'youtube_link'];
+// started_at: the moment second 0 of the video shows, written by the camera's stream (see "Linking
+// a streamed game's video" below). adjust_seconds is typed by hand: it moves every time worked out
+// from started_at (positive: later in the video).
+const VIDEO_LINKS_HEADERS = ['game_id', 'youtube_link', 'started_at', 'adjust_seconds'];
+const MAX_ADJUST_SECONDS = 3600;
 // The Scoresheets tab (one row per transcribed game) may have a `scoresheet_url` column: the
 // game's scoresheet PDF on the federation's site, shown on the dashboard's game page.
 const SCORESHEETS_SHEET_NAME = 'Scoresheets';
@@ -555,15 +568,69 @@ function readVideoTimes_(ss) {
   return times;
 }
 
-function readVideoLinks_(ss) {
-  const sheet = ss.getSheetByName(VIDEO_LINKS_SHEET_NAME);
-  const links = {};
-  if (!sheet || sheet.getLastRow() < 2) return links;
-  sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues().forEach((r) => {
-    const id = youtubeId(r[1]);
-    if (cellText(r[0]) && id) links[cellText(r[0])] = 'https://www.youtube.com/watch?v=' + id;
+// The Videos tab's columns by header name. A tab from before started_at existed has only the
+// first two; with `add`, the missing headers are added after the last column.
+function videoColumns_(sheet, add) {
+  const width = Math.max(sheet.getLastColumn(), 1);
+  const header = sheet.getLastRow() ? sheet.getRange(1, 1, 1, width).getValues()[0].map(cellText) : [];
+  const col = {};
+  VIDEO_LINKS_HEADERS.forEach((h, i) => {
+    let at = header.indexOf(h);
+    if (at < 0 && i < 2 && !header.some((x) => VIDEO_LINKS_HEADERS.indexOf(x) >= 0)) at = i; // no header row
+    if (at < 0 && add) {
+      at = Math.max(header.length, i);
+      header[at] = h;
+      if (sheet.getMaxColumns() < at + 1) sheet.insertColumnsAfter(sheet.getMaxColumns(), at + 1 - sheet.getMaxColumns());
+      sheet.getRange(1, at + 1).setValue(h).setFontWeight('bold');
+    }
+    if (at >= 0) col[h] = at;
   });
+  return col;
+}
+
+// Every row of the Videos tab with a game and a YouTube link: {row, game, id, startedAt (ms or
+// null), adjust (seconds)}.
+function readVideoRows_(ss) {
+  const sheet = ss.getSheetByName(VIDEO_LINKS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const col = videoColumns_(sheet, false);
+  if (!('game_id' in col) || !('youtube_link' in col)) return [];
+  const width = Math.max.apply(null, Object.keys(col).map((k) => col[k])) + 1;
+  const get = (r, name) => (name in col ? r[col[name]] : '');
+  const out = [];
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues().forEach((r, i) => {
+    const game = cellText(get(r, 'game_id'));
+    const id = youtubeId(get(r, 'youtube_link'));
+    if (!game || !id) return;
+    const started = epochSeconds_(get(r, 'started_at'));
+    const adjust = Number(get(r, 'adjust_seconds'));
+    out.push({ row: i + 2, game: game, id: id, startedAt: started === '' ? null : started * 1000,
+      adjust: Number.isFinite(adjust) && Math.abs(adjust) <= MAX_ADJUST_SECONDS ? adjust : 0 });
+  });
+  return out;
+}
+
+// game_id → link (a game listed twice: the last row).
+function videoLinksOf_(rows) {
+  const links = {};
+  rows.forEach((v) => { links[v.game] = 'https://www.youtube.com/watch?v=' + v.id; });
   return links;
+}
+
+// game_id → {at: ms, adjust: seconds}, for the games whose link has a start time.
+function videoStartsOf_(rows) {
+  const starts = {};
+  const links = videoLinksOf_(rows);
+  rows.forEach((v) => {
+    if (v.startedAt !== null && links[v.game] === 'https://www.youtube.com/watch?v=' + v.id) {
+      starts[v.game] = { at: v.startedAt, adjust: v.adjust };
+    }
+  });
+  return starts;
+}
+
+function readVideoLinks_(ss) {
+  return videoLinksOf_(readVideoRows_(ss));
 }
 
 // A link to a scoresheet PDF on the federation's match system, rebuilt from its parts; '' if it
@@ -673,12 +740,23 @@ function saveVideoLink(gameId, link) {
   const url = 'https://www.youtube.com/watch?v=' + id;
   return withVideoLock_((ss) => {
     const sheet = ensureTab_(ss, VIDEO_LINKS_SHEET_NAME, VIDEO_LINKS_HEADERS);
-    const last = sheet.getLastRow();
-    const ids = last > 1 ? sheet.getRange(2, 1, last - 1, 1).getValues().map((r) => cellText(r[0])) : [];
-    const i = ids.indexOf(game);
-    sheet.getRange(i < 0 ? Math.max(last, 1) + 1 : i + 2, 1, 1, 2).setValues([[game, url]]);
+    const col = videoColumns_(sheet, true);
+    const old = readVideoRows_(ss).filter((v) => v.game === game).pop();
+    const row = old ? old.row : videoRowFor_(sheet, col, game);
+    sheet.getRange(row, col.game_id + 1).setValue(game);
+    sheet.getRange(row, col.youtube_link + 1).setValue(url);
+    // A start time belongs to the video it was measured on.
+    if (old && old.id !== id) sheet.getRange(row, col.started_at + 1).setValue('');
     return url;
   });
+}
+
+// The game's row in the Videos tab (also one whose link isn't a YouTube link), or a new row.
+function videoRowFor_(sheet, col, game) {
+  const last = sheet.getLastRow();
+  const ids = last > 1 ? sheet.getRange(2, col.game_id + 1, last - 1, 1).getValues().map((r) => cellText(r[0])) : [];
+  const i = ids.lastIndexOf(game);
+  return i < 0 ? Math.max(last, 1) + 1 : i + 2;
 }
 
 // Sets (or with seconds = null, clears) one event's video time. Returns the seconds.
@@ -1099,7 +1177,10 @@ function liveWrite_(body) {
   // Always later than the state it replaces: the camera waits for receivedAt to go up.
   state.receivedAt = Math.max(Date.now(), (old && Number(old.receivedAt) + 1) || 0);
   cache.put(LIVE_CACHE_KEY, JSON.stringify(state), LIVE_TTL_SECONDS);
-  return json({ ok: true, version: VERSION });
+  const res = { ok: true, version: VERSION };
+  const linked = linkStreamVideo_(cache, state);
+  if (linked) res.video = linked;
+  return json(res);
 }
 
 function liveRead_(body) {
@@ -1111,11 +1192,80 @@ function liveRead_(body) {
   const since = Number(body.since) || 0;
   const rounds = Math.round(Math.min(Math.max(Number(body.wait) || 0, 0), LIVE_MAX_WAIT_SECONDS) * 1000 / LIVE_CHECK_MS);
   let live = parseJson_(cache.get(LIVE_CACHE_KEY));
+  const video = noteStreamVideo_(cache, live, body.video);
   for (let i = 0; i < rounds && !(live && Number(live.receivedAt) > since); i++) {
     Utilities.sleep(LIVE_CHECK_MS);
     live = parseJson_(cache.get(LIVE_CACHE_KEY));
   }
-  return json({ ok: true, version: VERSION, now: Date.now(), live: live });
+  const res = { ok: true, version: VERSION, now: Date.now(), live: live };
+  if (video) res.videoLinked = cache.get(LIVE_VIDEO_DONE_KEY) === videoKey_(video);
+  return json(res);
+}
+
+// ---- Linking a streamed game's video ----
+// The camera (BaseballCam) knows which YouTube video it streams to, and when that video's second 0
+// was filmed; from the live score it also knows the game. While streaming it adds them to every
+// liveState request: video: {id, startedAt (ms), gameId}. It has only the viewer key, which can't
+// write, so the script just keeps that in its cache, and only for the game that's live right now.
+// The next live update from the scorer's phone (which carries the upload token) writes it into
+// the Videos tab: so only a scorer's request ever writes, as with every other row. A game that
+// already has a different video keeps it (a link typed in the video tool wins, and a game that
+// moved to a second video keeps its first). The dashboard works out each play's time in the
+// video from started_at and the time of its pitches (dashboard/model.js).
+
+const LIVE_VIDEO_KEY = 'liveVideo';
+const LIVE_VIDEO_DONE_KEY = 'liveVideoDone';
+
+const videoKey_ = (v) => v.gameId + '|' + v.id + '|' + v.startedAt;
+
+// Checks the camera's report and keeps it for the scorer's next update. Returns it, or null.
+function noteStreamVideo_(cache, live, video) {
+  if (!video || typeof video !== 'object' || !live || live.off) return null;
+  const id = typeof video.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(video.id) ? video.id : '';
+  const startedAt = Math.round(Number(video.startedAt));
+  const gameId = typeof video.gameId === 'string' ? video.gameId : '';
+  const now = Date.now();
+  if (!id || !gameId || gameId !== live.gameId || !(startedAt > now - 2 * 86400000 && startedAt < now + 600000)) return null;
+  const v = { gameId: gameId, id: id, startedAt: startedAt };
+  if (cache.get(LIVE_VIDEO_KEY) !== JSON.stringify(v)) cache.put(LIVE_VIDEO_KEY, JSON.stringify(v), LIVE_TTL_SECONDS);
+  return v;
+}
+
+// Called with the scorer's live state (token checked): writes the camera's video for this game
+// into the Videos tab, once. Returns 'linked' or 'kept' (the game already had another video) when
+// it wrote or looked, '' otherwise. Never fails the live update.
+function linkStreamVideo_(cache, state) {
+  const v = parseJson_(cache.get(LIVE_VIDEO_KEY));
+  if (!v || !state.gameId || v.gameId !== state.gameId || cache.get(LIVE_VIDEO_DONE_KEY) === videoKey_(v)) return '';
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return ''; // an upload is running: the next live update tries again
+  try {
+    const result = writeStreamVideo_(SpreadsheetApp.getActiveSpreadsheet(), v);
+    cache.put(LIVE_VIDEO_DONE_KEY, videoKey_(v), LIVE_TTL_SECONDS);
+    return result;
+  } catch (err) {
+    return '';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// The game's row: added if it has none; with the same video, started_at is filled in or moved
+// earlier (a camera restarted mid-game measures a later start); another video is left alone.
+function writeStreamVideo_(ss, v) {
+  const sheet = ensureTab_(ss, VIDEO_LINKS_SHEET_NAME, VIDEO_LINKS_HEADERS);
+  const col = videoColumns_(sheet, true);
+  const old = readVideoRows_(ss).filter((r) => r.game === v.gameId).pop();
+  if (old && old.id !== v.id) return 'kept';
+  const row = old ? old.row : videoRowFor_(sheet, col, v.gameId);
+  if (!old) {
+    sheet.getRange(row, col.game_id + 1).setValue(v.gameId);
+    sheet.getRange(row, col.youtube_link + 1).setValue('https://www.youtube.com/watch?v=' + v.id);
+  }
+  if (!old || old.startedAt === null || v.startedAt < old.startedAt) {
+    sheet.getRange(row, col.started_at + 1).setValue(new Date(v.startedAt));
+  }
+  return 'linked';
 }
 
 function parseJson_(text) {

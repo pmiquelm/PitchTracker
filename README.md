@@ -76,6 +76,14 @@ kept on the phone with the game, not written to the sheet. The whole design is i
 [6.7](docs/HOW-IT-WORKS.md#67-sending-the-live-score), [12.4](docs/HOW-IT-WORKS.md#124-the-live-game-layout) and
 section 7.
 
+**The game's video goes on the dashboard by itself.** While BaseballCam streams to a YouTube video (signed in with
+Google there), it tells the sheet script which video it is and when it started. The scorer's next live update writes
+that into the **Videos** tab, so the dashboard shows the game with its video, and every at-bat gets a ▶ worked out from
+when its first pitch was recorded (about 10 s before the tap). Times stamped by hand in **Video timestamps** still win;
+if a whole game is off by a few seconds, set its `adjust_seconds` in the Videos tab. Live BP on the stream works the
+same. Details: [7.8](docs/HOW-IT-WORKS.md#78-a-streamed-games-video-linked-by-itself) and
+[9.8](docs/HOW-IT-WORKS.md#98-the-video).
+
 ### How your data is kept safe
 
 1. Each pitch is written to the phone's storage *before* the screen updates.

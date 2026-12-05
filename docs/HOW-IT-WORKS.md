@@ -772,6 +772,16 @@ A second, separate use of the same script: a window **inside the sheet**, used o
 - **Permission.** Showing a window needs a permission the upload part didn't (`script.container.ui`, *display content in the spreadsheet*). Google asks the sheet's owner to approve the script again after the first deploy that has it. Until then it may refuse to run the script at all, uploads included; the phones keep their rows pending and retry (14), and the deploy's version check can fail. Approving once (open the sheet, click the menu) fixes both.
 - **Several Google accounts in one browser.** A known Google bug: the menu click runs as the account using the sheet, but `google.script.run` calls from the window can go out as the browser's *first* signed-in account. If that one hasn't approved the script or can't edit the sheet, every call is refused with Google's "Authorization is required to perform that action" (in the browser's language), so the window opens but shows *Couldn't read the sheet*. Approving again doesn't help. The page recognises that error (`isAuthError`) and tells the person to use a private window with only the editor's account. Avoiding it entirely would mean sending the window's calls to the web app instead, with a short-lived pass made when the menu opens it.
 
+### 7.8 A streamed game's video, linked by itself
+
+When BaseballCam streams a game (or live BP) whose live score is on, nobody has to paste the video's link or stamp its plays: the camera links the video, and the dashboard works out the times (9.8).
+
+- **What the camera knows.** BaseballCam made or picked the YouTube video when it went live, so it has the video's id. It also knows when the first frame it sent was filmed, which is second 0 of the video. (The stream delay holds frames back before sending them, but each keeps the time it was filmed, so the delay doesn't shift this.) And the live score it reads (6.7) carries the game's `gameId`.
+- **The report.** While it streams, every `liveState` request the camera makes adds `video: {id, startedAt, gameId}`. The camera has only the dashboard link's viewer key, which can't write. So [`noteStreamVideo_`](../apps-script/Code.gs) only checks it (an 11-character id; the game that is live right now, not turned off; a start within the last two days) and keeps it in the script cache.
+- **The write.** The scorer's next live update ([`liveWrite_`](../apps-script/Code.gs), with the upload token) finds it there and, under the lock, [`writeStreamVideo_`](../apps-script/Code.gs) puts it in the **Videos** tab: the game's row is added if it has none. If the game already has *that* video (typed by hand), only `started_at` is filled in, or moved earlier (a camera restarted mid-game measures a later start). A game that already has *another* video keeps it: a link typed in the video tool wins, and a game that moved to a second video keeps its first. It happens once per game and video (a cache entry remembers), and never fails the live update: if the sheet is busy, the next update tries again. Only a request with the upload token ever writes, as with every other row.
+- **The Videos tab** has two new columns, added to an old tab the first time they're needed and found by header name: `started_at` (a date and time) and `adjust_seconds`, typed by hand to move every worked-out time of that game (positive: later in the video). Saving another link for a game in the video tool clears its `started_at`, which belonged to the old video.
+- **The camera's side** is in BaseballCam's README (*Live score from PitchTracker*). Its Live score settings say *Video linked to the dashboard* once the script reports it (`videoLinked` in the answer).
+
 ---
 
 ## 8. Setup links
@@ -918,7 +928,8 @@ sends, each as `{cols, rows}`, with columns found by their header name so moved 
 - **Pitches** and **PlateAppearances**: only the columns the dashboard uses, without deleted rows, and without IDs or
   recorder names;
 - **PlayByPlay**, every column but the `video` formula;
-- **VideoTimes**, and the game links from **Videos**;
+- **VideoTimes**, and the game links from **Videos**, with `videoStarts`: when each linked stream's video starts and its
+  `adjust_seconds` (7.8). Pitches and plate appearances include `recorded_at` for that, as seconds since 1970;
 - each game's scoresheet link, from the **Scoresheets** tab's `scoresheet_url` column (the PDF on the federation's
   match system, `https://bsm.baseball-softball.de/matches/<id>/combined_scoresheets/Spiel-<number>`). Only links of
   exactly that shape are sent ([`scoresheetUrl`](../apps-script/Code.gs)), and the page checks again before making one
@@ -946,7 +957,8 @@ shown at the bottom of the "How the numbers work" page.
   *n*-th plate appearance of each half-inning in the app (same game ID), as the claude.ai dashboard does.
 - **A game only the app recorded, and live BP**, take their plate appearances from PlateAppearances and their pitches
   from Pitches. Pitches of an unfinished plate appearance count for pitch numbers only.
-- **Video times** come from VideoTimes, and count only if the play's code and batter still match (7.7).
+- **Video times** come from VideoTimes, and count only if the play's code and batter still match (7.7). In a game whose
+  video has a start time (7.8), every other play gets one worked out by [`autoVideoTime`](../dashboard/model.js) (9.8).
 
 **At-bat order.** The scoresheet numbers plays as they happen, so a steal during Bob's at-bat comes *before* Bob's plate
 appearance. Video times mark when an at-bat starts, so lists show each plate appearance first, then the plays that
@@ -1010,6 +1022,14 @@ for a team's hitters and pitchers, or everybody in every team (each name then sa
 them going; ties share a rank. Names are the scoresheet's where a game has one (the claude.ai dashboard uses the app's).
 
 ### 9.8 The video
+
+**Worked-out times.** A game streamed by BaseballCam has its video's start time (7.8). A play nobody stamped then starts
+`AUTO_VIDEO_LEAD_SECONDS` (10 s) before the scorer recorded its first pitch (with no pitch, its result), plus the game's
+`adjust_seconds`. The scorer taps a few seconds after the pitch, and the 10 s cover the batter stepping in, so ▶ lands
+just before the pitch. Plays between pitches (steals, pickoffs) have no pitch of their own and get none; a play before the
+video started gets none either. A time stamped by hand always wins. It's only as close as the scorer's taps, and assumes
+the video's second 0 is the first frame sent (YouTube may start it a moment later): `adjust_seconds` fixes a game that's
+off by the same amount throughout.
 
 The page embeds YouTube's IFrame player from `youtube-nocookie.com`. Tapping a play's ▶ seeks to its time; **▶** on a
 hitter's or pitcher's plate appearance plays it in a pop-up over the page, which stays where it was. The pop-up closes
@@ -1349,6 +1369,8 @@ off.
 | The dashboard says the sheet's script is older than it | `Code.gs` before version 8 is deployed | Yes. Deploy the new script (17) |
 | A video won't play in the dashboard | YouTube can't load, or the owner blocks embedding | Yes. The page links to the video on YouTube |
 | A plate appearance has no ▶, or *Follow the video* skips it | It has no video time, or its time is marked ⚠ (7.7) | Yes. Stamp it in **Video timestamps** |
+| A streamed game has no video on the dashboard | The camera wasn't signed in to YouTube (no video id), live score was off, or the game already had another link (7.8) | Yes. Paste the link in **Video timestamps**; add `started_at` by hand for worked-out times |
+| Every ▶ of a streamed game is early or late | The scorer's taps or YouTube's start differ by a steady amount (9.8) | Yes. Set `adjust_seconds` in the Videos tab |
 | **LIVE ⚠** in a live game | The last live score message failed (no signal, old script); retried every 4 s with the newest state (6.7) | Yes: pitches upload separately, as always |
 | The camera shows an old score | The scorer's phone has no signal or is locked; the camera keeps the last situation and drops it after 45 minutes without news | Yes |
 | *Error: Script error.* when pressing Share | Came from Safari's own scripts, not the app; now hidden (12.2) | Yes |

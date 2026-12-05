@@ -72,7 +72,23 @@ function pitchOf(p) {
     strikes: num(p.strikes_before),
     inPa: num(p.pitch_in_pa),
     paEnd: text(p.pa_end), // 'strikeout' or 'walk' on the pitch that ended the plate appearance
+    at: num(p.recorded_at), // when the scorer recorded it, seconds since 1970 (for video times)
   };
+}
+
+// A play with no time stamped by hand, in a game whose video has a start time (the camera's
+// stream, linked through the live score), starts this long before its first pitch was recorded:
+// the batter stepping in, the pitch itself, and the scorer's tap a few seconds after it.
+export const AUTO_VIDEO_LEAD_SECONDS = 10;
+const MAX_VIDEO_SECONDS = 48 * 3600;
+
+// The second of the game's video where a play starts, worked out from when its first pitch (or,
+// with no pitch, its result) was recorded; null if it can't be. `start` is {at: ms, adjust: s}.
+export function autoVideoTime(play, start) {
+  const at = play.pitches.find((q) => q.at !== null)?.at ?? play.at ?? null;
+  if (!start || at === null || !Number.isFinite(start.at)) return null;
+  const sec = Math.round(at - start.at / 1000 - AUTO_VIDEO_LEAD_SECONDS + (Number(start.adjust) || 0));
+  return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
 }
 
 // Plays in at-bat order. The scoresheet numbers plays as they happen, so a steal during Bob's
@@ -100,6 +116,7 @@ export function buildModel(data) {
   const appPas = objects(data.pas);
   const appPitches = objects(data.pitches);
   const videoLinks = data.videos || {};
+  const videoStarts = data.videoStarts || {};
   const scoresheetLinks = data.scoresheets || {};
 
   // A time counts only if the play at that number is still the one that was stamped.
@@ -218,6 +235,13 @@ export function buildModel(data) {
   }
   for (const p of firstOfHalf.values()) p.leadoff = true;
 
+  // Times stamped by hand win; the others are worked out from the stream's start, if known.
+  for (const p of plays) {
+    if (p.video !== null || !Object.hasOwn(videoStarts, p.game)) continue;
+    p.video = autoVideoTime(p, videoStarts[p.game]);
+    if (p.video !== null) p.videoAuto = true;
+  }
+
   return {
     plays,
     games: buildGames(plays, videoLinks, scoresheetLinks),
@@ -257,6 +281,7 @@ function appPlay(game, row, code, out, pitches) {
     awayBefore: null,
     homeBefore: null,
     pitches,
+    at: num(row.recorded_at), // when the row was recorded (seconds since 1970): for a video time with no pitch
     video: null,
     session: text(row.session_type) === 'bp' ? 'bp' : 'game',
     source: 'app',
