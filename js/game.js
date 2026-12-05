@@ -590,7 +590,7 @@ const NOT_AT_BATS = new Set(['BB', 'IBB', 'HBP', 'CI', 'SAC_BUNT', 'SAC_FLY']);
 // What the batter at the plate has done so far in this game, e.g. "0-1, Strikeout" after one
 // plate appearance, "1-2, K, 1B, BB" after more. Empty before their first one.
 export function batterLine(state) {
-  if (state.bp || !state.paLog) return '';
+  if (!state.paLog) return '';
   const team = battingIndex(state);
   const name = currentBatter(state).name;
   const results = state.paLog.filter((p) => p.team === team && p.name === name).map((p) => p.result);
@@ -618,6 +618,7 @@ export function teamShort(name) {
 // `changedAt` is when the last event was tapped, so the camera can line the change up with
 // its delayed stream.
 export function buildLiveState(game, state, changedAt) {
+  if (state.bp) return buildBpLiveState(game, state, changedAt);
   const two = state.teams.length > 1;
   const team = (i) => {
     const t = state.teams[i];
@@ -641,6 +642,27 @@ export function buildLiveState(game, state, changedAt) {
     bases: (state.bases || [false, false, false]).slice(),
     inPlay: !!state.pending,
     pitcher: { name: ft.pitcher || '', pitches: ft.pitcherPitches || 0 },
+    batter: { name: batter.name || '', number: batter.number || '', line: batterLine(state) },
+  };
+}
+
+// Live BP on the camera's graphic: the team, the count, the pitcher and the batter with what
+// they've done in this session. No score, inning, outs or runners. Between at-bats the last batter
+// stays up (with their new line) until the next one is picked.
+function buildBpLiveState(game, state, changedAt) {
+  const t = state.teams[0];
+  const batter = currentBatter(state);
+  return {
+    v: 1,
+    mode: 'bp',
+    gameKey: game.key,
+    gameId: game.gameId,
+    changedAt: changedAt || 0,
+    team: { name: t.name, short: teamShort(t.name) },
+    balls: state.balls,
+    strikes: state.strikes,
+    inPlay: !!state.pending,
+    pitcher: { name: t.pitcher || '', pitches: t.pitcherPitches || 0 },
     batter: { name: batter.name || '', number: batter.number || '', line: batterLine(state) },
   };
 }

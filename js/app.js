@@ -507,6 +507,10 @@ async function showBpSetup() {
           <label><span id="pitcher-label">Pitcher</span><input name="t0_pitcher" autocapitalize="words" autocomplete="off" list="roster-list-0"></label>
           <div id="roster-lists-0"></div>
         </fieldset>
+        <label class="check live-toggle"><input type="checkbox" name="live" ${connected ? '' : 'disabled'}>
+          <span>Live on the stream<br><span class="muted small">${connected
+    ? 'Sends the count, the pitcher and the batter with their line today to BaseballCam’s graphic after every tap.'
+    : 'Connect a sheet first (Settings): the live graphic goes through it.'}</span></span></label>
         <button class="big primary" type="submit">Start live BP</button>
       </form>
     </main>`;
@@ -591,7 +595,7 @@ async function showBpSetup() {
       lineup: [],
       ...(chosen ? { roster: chosen } : {}),
     };
-    const game = { key: uuid(), gameId, mode: 'bp', teams: [team], createdAt: Date.now() };
+    const game = { key: uuid(), gameId, mode: 'bp', teams: [team], createdAt: Date.now(), ...(f.get('live') ? { live: true } : {}) };
     await db.putGame(game);
     showTracker(game.key);
   };
@@ -614,7 +618,7 @@ async function showTracker(key) {
 
 // A live game sends its state to the camera's score graphic after every change.
 function pushLive() {
-  if (!current?.game.live || current.state.bp) {
+  if (!current?.game.live) {
     // Turned off in this game: tell the camera to take the graphic down, then stop.
     if (getLiveStatus().active) endLive({ v: 1, gameKey: current.game.key, gameId: current.game.gameId, off: true });
     return;
@@ -778,7 +782,8 @@ function renderBpTracker() {
       ${badgeHTML(getSyncStatus(), true)}
     </header>
     <div class="batter-bar bp">
-      <div class="batter-name"><span class="label">Live BP${t.name ? ` · ${esc(t.name)}` : ''}</span>
+      <div class="batter-name"><span class="label">Live BP${t.name ? ` · ${esc(t.name)}` : ''}${current.game.live
+        ? ` <button class="live-dot bp-live" data-act="live-status" aria-label="Live graphic status">${liveDotHTML()}</button>` : ''}</span>
         <strong>${state.awaitingBatter ? '<span class="muted">Pick the batter</span>' : playerLabel(batter)}</strong><span class="muted"> · PA ${state.paNumber}</span></div>
       <div class="last ${current.last?.paEnd ? 'pa-end' : ''}">${current.last?.html || '&nbsp;'}</div>
       <div class="muted small deck">${t.pitcher ? `P: ${esc(t.pitcher)} (${t.pitcherPitches})` : 'P: not entered'} · ${state.pitchNumber} pitches${!state.awaitingBatter && abs ? ` · ${esc(batter.name)} ${abs} PA today` : ''}</div>
@@ -1445,7 +1450,8 @@ function showMenu() {
       <button data-act="csv">Export pitches (CSV)</button>
       <button data-act="pa-csv">Export plate appearances (CSV)</button>
       <button data-act="sync">Sync now</button>
-      ${current.state.bp || current.state.teams.length < 2 ? '' : `<button data-act="live-toggle">${current.game.live ? 'Turn off live score' : 'Turn on live score (stream graphic)'}</button>`}
+      ${!current.state.bp && current.state.teams.length < 2 ? '' : `<button data-act="live-toggle">${current.game.live
+        ? `Turn off live ${current.state.bp ? 'graphic' : 'score'}` : `Turn on live ${current.state.bp ? 'graphic' : 'score'} (stream graphic)`}</button>`}
       <button data-act="exit">Exit to games list</button>
       <button data-act="close">Close</button>
     </div>`, async (act, btn, dlg) => {
@@ -1463,12 +1469,12 @@ function showMenu() {
       toast(after.pending ? `Not synced: ${esc(after.error || 'still pending')}` : 'All synced', after.pending ? 'error' : '');
     } else if (act === 'live-toggle') {
       dlg.close();
-      if (!current.game.live && !settingsCache.url) { toast('Connect a sheet first: the live score goes through it', 'error'); return; }
+      if (!current.game.live && !settingsCache.url) { toast('Connect a sheet first: the live graphic goes through it', 'error'); return; }
       current.game = { ...current.game, live: !current.game.live };
       await db.putGame(current.game);
       renderTracker();
       pushLive();
-      toast(current.game.live ? 'Live score on' : 'Live score off');
+      toast(`Live ${current.state.bp ? 'graphic' : 'score'} ${current.game.live ? 'on' : 'off'}`);
     } else if (act === 'exit') {
       if (getSyncStatus().pending && !confirm('Some pitches are not uploaded yet. They stay safe on this device. Exit anyway?')) return;
       dlg.close();

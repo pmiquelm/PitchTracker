@@ -44,6 +44,8 @@ Script attached to the sheet receives the pitches and answers the dashboard.
 - **Live BP** (**＋ Live BP** on the home screen): your own pitchers against your own hitters. No batting order, innings
   or outs: after every at-bat, **Who's up?** offers the roster. **End AB**, **Batter** and **Pitcher** handle the rest.
   Rows go to the same tabs with `session_type` = `bp`.
+  Tick **Live on the stream** (or **☰ › Turn on live graphic**) to put it on BaseballCam's stream: the count, the
+  pitcher and their pitch count, and the batter with what they've done in this session (`1-2, K, 1B`).
 
 ### Live score on the stream (BaseballCam)
 
