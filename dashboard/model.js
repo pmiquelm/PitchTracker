@@ -155,6 +155,10 @@ export function atBatOrder(list) {
 
 const halfKey = (inning, half) => `${text(inning)}|${text(half).toLowerCase()}`;
 
+// The parts of the script's dashboard answer (dashboard_ in Code.gs) the page keeps and builds from.
+// A test checks they're exactly what the script sends: a part left off here is silently dropped.
+export const DATA_KEYS = ['pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'videoStarts', 'scoresheets'];
+
 export function buildModel(data) {
   const pbp = objects(data.pbp);
   const appPas = objects(data.pas);

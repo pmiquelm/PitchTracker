@@ -11,7 +11,7 @@ import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, 
 import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
-  battedBalls,
+  battedBalls, DATA_KEYS,
 } from './model.js';
 import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
@@ -302,7 +302,6 @@ async function fetchData(have) {
   }
 }
 
-const DATA_KEYS = ['pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets'];
 const dataOf = (body) => Object.fromEntries(DATA_KEYS.map((k) => [k, body[k]]));
 
 // Opening: the copy kept on this device first (if there is one for this sheet), then the sheet.
@@ -314,7 +313,9 @@ async function start() {
       const t1 = performance.now();
       model = buildModel(saved.data);
       const t2 = performance.now();
-      dataHash = saved.hash;
+      // A copy from before the script sent some part (e.g. videoStarts) can't be trusted as
+      // "unchanged": show it, but read everything from the sheet.
+      dataHash = DATA_KEYS.every((k) => k in saved.data) ? saved.hash : null;
       loadedAt = saved.loadedAt;
       render();
       if (!history.state || !history.state.pt) remember({ pt: place(), y: 0 }, false);
