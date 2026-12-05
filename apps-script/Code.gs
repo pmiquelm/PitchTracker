@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 16;
+const VERSION = 17;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -319,7 +319,7 @@ const DASH_PITCH_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitchi
   'pitch_number', 'pitch_in_pa', 'batter', 'pitcher', 'balls_before', 'strikes_before', 'pitch_type',
   'zone', 'action', 'result', 'pa_end', 'session_type', 'recorded_at'];
 const DASH_PA_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
-  'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'session_type', 'recorded_at'];
+  'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'batted_ball', 'fielder', 'session_type', 'recorded_at'];
 const DASH_VIDEO_TIME_COLUMNS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds'];
 
 // The current viewer key, made the first time it's asked for. `renew` replaces it.

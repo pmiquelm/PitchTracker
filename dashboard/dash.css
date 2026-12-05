@@ -404,3 +404,25 @@ details.model summary { cursor: pointer; font-weight: 600; }
 .stats .cc.wrap { white-space: nowrap; min-width: 0; max-width: none; }
 .scroll.scrolled .stats th:first-child, .scroll.scrolled .stats td:first-child { box-shadow: 1px 0 0 var(--line), 6px 0 8px -6px rgba(0, 0, 0, .25); }
 .stats th:first-child, .stats td:first-child { z-index: 1; }
+
+/* Balls in play */
+.res-bar { display: flex; width: 90px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--accent-soft); margin-left: auto; }
+.res-bar .seg { display: block; height: 100%; }
+.seg.hit, .tile.res.hit { background: var(--hit); }
+.seg.reach, .tile.res.reach { background: var(--onbase); opacity: .55; }
+.seg.out, .tile.res.out { background: var(--out); }
+.stats.bip tr.none td, .stats.bip tr.none th { color: var(--muted); }
+.stats.bip tfoot th, .stats.bip tfoot td { border-top: 1px solid var(--line); font-weight: 600; }
+.field-wrap { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 720px) { .field-wrap { grid-template-columns: minmax(0, 1fr); } .field-box { max-width: 320px; margin: 0 auto; } }
+.field-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
+.field { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.field .grass { fill: var(--accent-soft); stroke: var(--line); }
+.field .dirt { fill: var(--surface); stroke: var(--line); }
+.field .spot-bg { fill: var(--surface); stroke: var(--out); stroke-width: 3; }
+.field .spot-hit { fill: none; stroke: var(--hit); stroke-width: 3; }
+.field .spot.none .spot-bg { stroke: var(--line); stroke-width: 1; }
+.field .spot-n { text-anchor: middle; font-size: 12px; font-weight: 700; fill: var(--text); }
+.field .spot-pos { text-anchor: middle; font-size: 10px; fill: var(--muted); }
+.field-side { min-width: 0; }
+.field-side p { margin-top: 0; }
