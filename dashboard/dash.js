@@ -44,6 +44,7 @@ let drawQueue = [];
 const later = (fn) => { drawQueue.push(fn); };
 let pendingSeek = null; // { game, sec } from a "Watch" button on another tab
 let player = null; // YouTube player of the open game
+let playerVideo = null; // its video id
 let followTimer = null;
 
 // ---------- small helpers ----------
@@ -1069,6 +1070,7 @@ function startPlayer() {
       },
     });
     player = p;
+    playerVideo = id;
     followTimer = setInterval(() => {
       if (!ui.follow || !player?.getPlayerState || player.getPlayerState() !== 1) return;
       highlight(player.getCurrentTime(), true);
@@ -1081,12 +1083,21 @@ function destroyPlayer() {
   followTimer = null;
   try { player?.destroy?.(); } catch { /* already gone */ }
   player = null;
+  playerVideo = null;
 }
+
+// YouTube ignores seekTo on a video that hasn't started yet (unstarted or cued; iPhones especially),
+// and playVideo then starts it from 0:00. So a video that isn't going yet is loaded at that second.
+const NOT_STARTED = [-1, 5];
 
 function seek(sec, play) {
   if (!player?.seekTo) return;
-  player.seekTo(sec, true);
-  if (play) player.playVideo();
+  if (play && playerVideo && player.loadVideoById && NOT_STARTED.includes(player.getPlayerState?.())) {
+    player.loadVideoById({ videoId: playerVideo, startSeconds: Math.floor(sec) });
+  } else {
+    player.seekTo(sec, true);
+    if (play) player.playVideo();
+  }
   highlight(sec, false);
   document.querySelector('.video-wrap')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
