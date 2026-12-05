@@ -1,7 +1,7 @@
 // The team dashboard's numbers (dashboard/model.js), from data shaped like the script sends it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS } from '../dashboard/model.js';
+import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS, battedBalls } from '../dashboard/model.js';
 
 const tab = (cols, rows) => ({ cols, rows: rows.map((r) => cols.map((c) => r[c] ?? '')) });
 const PBP_COLS = ['game_id', 'date', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team', 'batter', 'pitcher',
@@ -252,4 +252,84 @@ test('video times are worked out from the stream start where nobody stamped one'
   const m = buildModel(data);
   assert.equal(m.games.find((g) => g.id === '2026-05-01 BP').plays[0].video, 15);
   assert.equal(m.games.find((g) => g.id === G).plays.find((p) => p.seq === 2).video, null);
+});
+
+test('balls in play: how they were hit, where they went, which pitch, hit or not', () => {
+  const G2 = '2026-04-12 vs TIGERS';
+  const pe = (seq, batter, code, desc, extra = {}) => ({ ...ev(seq, 'top', batter, code, extra), game_id: G2, event_desc: desc,
+    is_ab: ['BB', 'HBP', 'SF', 'SH'].includes(code) ? 0 : 1, is_hit: ['1B', '2B', '3B', 'HR'].includes(code) ? 1 : 0,
+    bases: { '1B': 1, '2B': 2, '3B': 3, HR: 4 }[code] ?? 0 });
+  const data = {
+    pbp: tab([...PBP_COLS, 'error_position'], [
+      pe(1, 'A', '1B', 'Single'), // the app says: line drive to CF
+      pe(2, 'B', 'GO', 'Ground out 6-3'),
+      pe(3, 'C', 'FO', 'Fly out F8; Speck scores'),
+      pe(4, 'D', 'PO', 'Pop out F4'),
+      pe(5, 'E', 'DP', 'Double play 4-6-3'),
+      pe(6, 'F', 'ROE', 'Reached on error (E5 Gimon)', { error_position: 5 }),
+      pe(7, 'G', '2B', 'Double'), // no app row: type and fielder unknown
+      pe(8, 'H', 'K', 'Strikeout'),
+      pe(9, 'I', 'SF', 'Sacrifice fly F9'),
+      pe(10, 'J', 'GO', '"Slow roller, 2 score"'), // a description written by hand names no fielder
+    ]),
+    pas: tab([...PA_COLS, 'batted_ball', 'fielder'], [
+      { game_id: G2, inning: 1, half: 'top', pa_number: 1, batter: 'A', result: '1B', batted_ball: 'line', fielder: 'CF' },
+      { game_id: G2, inning: 1, half: 'top', pa_number: 2, batter: 'B', result: 'GO', batted_ball: 'ground', fielder: 'SS' },
+      // An app-only game: a hit with its type, an out from before the type was asked, an out by rule.
+      { game_id: '2026-05-01 vs X', inning: 1, half: 'top', pa_number: 1, batter: 'A', result: '1B', batted_ball: 'ground', fielder: 'LF' },
+      { game_id: '2026-05-01 vs X', inning: 1, half: 'top', pa_number: 2, batter: 'B', result: 'LO', fielder: '3B' },
+      { game_id: '2026-05-01 vs X', inning: 1, half: 'top', pa_number: 3, batter: 'C', result: 'OUT_RULE' },
+    ]),
+    pitches: tab(PITCH_COLS, [
+      pitch(G2, 1, 1, 'FB', 'IN', 'IN_PLAY', 'in_play'),
+      pitch(G2, 2, 1, 'CB', 'OUT', 'TAKE', 'ball'),
+      pitch(G2, 2, 2, 'CB', 'OUT', 'IN_PLAY', 'in_play', { balls_before: 1 }),
+    ]),
+  };
+  const m = buildModel(data);
+  const by = (game, seq) => m.plays.find((p) => p.game === game && p.seq === seq);
+  const got = (game, seq) => { const p = by(game, seq); return [p.bip, p.battedBall, p.fielder]; };
+  assert.deepEqual(got(G2, 1), [true, 'line', 'CF'], 'a scoresheet hit takes the app\'s type and fielder');
+  assert.deepEqual(got(G2, 2), [true, 'ground', 'SS']);
+  assert.deepEqual(got(G2, 3), [true, 'fly', 'CF']);
+  assert.deepEqual(got(G2, 4), [true, 'pop', '2B']);
+  assert.deepEqual(got(G2, 5), [true, 'ground', '2B'], 'a double play thrown from an infielder is a ground ball');
+  assert.deepEqual(got(G2, 6), [true, '', '3B'], 'reached on error: the fielder charged');
+  assert.deepEqual(got(G2, 7), [true, '', '']);
+  assert.deepEqual(got(G2, 8), [false, '', '']);
+  assert.deepEqual(got(G2, 9), [true, 'fly', 'RF']);
+  assert.deepEqual(got(G2, 10), [true, 'ground', '']);
+  assert.deepEqual(got('2026-05-01 vs X', 1), [true, 'ground', 'LF']);
+  assert.deepEqual(got('2026-05-01 vs X', 2), [true, 'line', '3B'], 'an older app row: type from the result');
+  assert.deepEqual(got('2026-05-01 vs X', 3), [false, '', ''], 'an out by rule is not a ball in play');
+
+  const g2 = m.plays.filter((p) => p.game === G2);
+  const s = line(g2);
+  assert.equal(s.bip, 9);
+  assert.equal(s.typed, 7);
+  assert.deepEqual([s.gb, s.ld, s.fly, s.pu], [3, 1, 3, 1]);
+  assert.equal(s.gbPct, 3 / 7);
+  // BABIP: 2 hits, none HR, over 9 AB − 1 K − 0 HR + 1 SF.
+  assert.equal(s.babipDen, 9);
+  assert.equal(s.babip, 2 / 9);
+
+  const b = battedBalls(g2);
+  assert.equal(b.total.n, 9);
+  assert.deepEqual([b.total.h, b.total.outs, b.total.roe, b.total.fc], [2, 6, 1, 0]);
+  const type = Object.fromEntries(b.byType.map((r) => [r.key, r]));
+  assert.deepEqual(Object.keys(type), ['ground', 'line', 'fly', 'pop', ''], 'only types that happened, not recorded last');
+  assert.deepEqual([type.line.n, type.line.h, type.line.s1, type.line.avg], [1, 1, 1, 1]);
+  assert.deepEqual([type.ground.n, type.ground.h, type.ground.outs], [3, 0, 3]);
+  assert.deepEqual([type.fly.n, type.fly.outs, type.fly.ab, type.fly.avg], [2, 2, 1, 0], 'a sac fly is an out but not an at-bat');
+  assert.deepEqual([type[''].n, type[''].h, type[''].d, type[''].roe, type[''].share], [2, 1, 1, 1, null]);
+  assert.equal(type.ground.share, 3 / 7);
+  assert.equal(b.placed, 7);
+  assert.deepEqual([b.byPosition.CF.n, b.byPosition.CF.h, b.byPosition.CF.outs], [2, 1, 1]);
+  assert.equal(b.byPosition.P.n, 0);
+  const area = Object.fromEntries(b.byArea.map((r) => [r.key, r]));
+  assert.deepEqual([area.left.n, area.middle.n, area.right.n, area.infield.n, area.outfield.n], [2, 2, 3, 4, 3]);
+  assert.equal(b.pitched, 2);
+  const pitchRow = Object.fromEntries(b.byPitch.map((r) => [r.key, r]));
+  assert.deepEqual([pitchRow.IN.n, pitchRow.IN.h, pitchRow.OUT.n, pitchRow.OUT.h, pitchRow.FB.n, pitchRow.CB.n], [1, 1, 1, 0, 1, 1]);
+  assert.equal(battedBalls([]).total.n, 0);
 });

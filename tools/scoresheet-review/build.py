@@ -2,6 +2,7 @@
 
 python3 build.py OUTDIR [GAME_KEY ...]   (keys like 10220101-2; default all)
 Needs: scoresheets.json (Scoresheets tab values), games/gNN.json (rows), grids_final.json, teams.json, pdfs/.
+Optional: videos.json (Videos tab values, game_id + youtube_link): sets each game's `video`.
 Writes OUTDIR/img/<key>-<page>.jpg and OUTDIR/games.json (list of docs, image paths still local).
 """
 import json, os, subprocess, sys, tempfile, datetime
@@ -63,6 +64,11 @@ def main():
     G = json.load(open("grids_final.json"))
     T = json.load(open("teams.json"))
     rows_all = json.load(open("scoresheets.json"))["values"]
+    videos = {}
+    if os.path.exists("videos.json"):
+        for v in json.load(open("videos.json"))["values"][1:]:
+            if len(v) > 1 and v[1].strip():
+                videos[v[0].strip()] = v[1].strip()
     docs = []
     for i, r in enumerate(rows_all):
         r = r + [""] * 12
@@ -101,6 +107,8 @@ def main():
         docs.append({"key": key, "game_id": r[0], "date": r[1], "away": r[2], "home": r[3], "final": r[4],
                      "status": r[6], "bsm_url": url, "pages": pages, "items": out_items,
                      "built_at": datetime.date.today().isoformat()})
+        if videos.get(r[0].strip()):
+            docs[-1]["video"] = videos[r[0].strip()]
         print(key, r[0], len(out_items), "items", sum(len(x["pins"]) for x in out_items), "pins", flush=True)
     json.dump(docs, open(os.path.join(outdir, "games.json"), "w"), indent=1, ensure_ascii=False)
 

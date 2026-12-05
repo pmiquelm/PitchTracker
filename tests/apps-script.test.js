@@ -88,9 +88,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 16);
+  assert.equal(api.doGet().version, 17);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 16, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 17, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -208,7 +208,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 16);
+  assert.equal(res.version, 17);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -454,7 +454,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 16]);
+  assert.deepEqual([a.ok, a.version], [true, 17]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -485,7 +485,8 @@ test('the dashboard gets every tab by header name, without deleted rows or the v
   post(api, {
     rows: [{ id: 'p1', game_id: 'g', batter: 'A', pitch_type: 'FB', result: 'ball' },
       { id: 'p2', game_id: 'g', batter: 'A', deleted: true }, { id: 'p3', batter: 'no game' }],
-    pas: [{ id: 'a1', game_id: 'g', batter: 'A', result: 'K', session_type: 'bp' }],
+    pas: [{ id: 'a1', game_id: 'g', batter: 'A', result: 'K', session_type: 'bp' },
+      { id: 'a2', game_id: 'g', batter: 'B', result: '1B', batted_ball: 'line', fielder: 'CF' }],
   });
   api.setVideoTime(G1, 2, 75, LINK);
   api.saveVideoLink(G1, LINK);
@@ -496,7 +497,8 @@ test('the dashboard gets every tab by header name, without deleted rows or the v
   const pitches = objects(d.pitches);
   assert.deepEqual(pitches.map((p) => [p.game_id, p.batter, p.pitch_type, p.result]), [['g', 'A', 'FB', 'ball']]);
   assert.ok(!d.pitches.cols.includes('id') && !d.pitches.cols.includes('recorded_by'), 'only what the dashboard shows');
-  assert.deepEqual(objects(d.pas).map((p) => [p.batter, p.result, p.session_type]), [['A', 'K', 'bp']]);
+  assert.deepEqual(objects(d.pas).map((p) => [p.batter, p.result, p.session_type, p.batted_ball, p.fielder]),
+    [['A', 'K', 'bp', '', ''], ['B', '1B', 'game', 'line', 'CF']], 'with how the ball was hit and who played it');
   assert.deepEqual(d.pbp.cols, PBP_HEADERS, 'all PlayByPlay columns but video');
   assert.equal(d.pbp.rows.length, 4);
   assert.deepEqual(objects(d.videoTimes).map((v) => [v.game_id, v.event_seq, v.seconds]), [[G1, 2, 75]]);
@@ -525,7 +527,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 16]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 17]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
