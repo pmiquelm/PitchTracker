@@ -72,7 +72,30 @@ function pitchOf(p) {
     strikes: num(p.strikes_before),
     inPa: num(p.pitch_in_pa),
     paEnd: text(p.pa_end), // 'strikeout' or 'walk' on the pitch that ended the plate appearance
+    at: num(p.recorded_at), // when the scorer recorded it, seconds since 1970 (for video times)
   };
+}
+
+// A play with no time stamped by hand, in a game whose video has a start time (the camera's
+// stream, linked through the live score), starts this long before its first pitch was recorded:
+// the batter stepping in, the pitch itself, and the scorer's tap a few seconds after it.
+export const AUTO_VIDEO_LEAD_SECONDS = 10;
+const MAX_VIDEO_SECONDS = 48 * 3600;
+
+// The second of the game's video where a play starts, worked out from when its first pitch (or,
+// with no pitch, its result) was recorded; null if it can't be. `start` is {at: ms, adjust: s}.
+export function autoVideoTime(play, start) {
+  const at = play.pitches.find((q) => q.at !== null)?.at ?? play.at ?? null;
+  if (!start || at === null || !Number.isFinite(start.at)) return null;
+  const sec = Math.round(at - start.at / 1000 - AUTO_VIDEO_LEAD_SECONDS + (Number(start.adjust) || 0));
+  return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
+}
+
+// Whether two spellings of a batter's name share a word ("Max" and "Leidinger Max").
+function sameBatter(a, b) {
+  const words = (v) => text(v).toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 1);
+  const x = new Set(words(a));
+  return words(b).some((w) => x.has(w));
 }
 
 // Plays in at-bat order. The scoresheet numbers plays as they happen, so a steal during Bob's
@@ -100,6 +123,7 @@ export function buildModel(data) {
   const appPas = objects(data.pas);
   const appPitches = objects(data.pitches);
   const videoLinks = data.videos || {};
+  const videoStarts = data.videoStarts || {};
   const scoresheetLinks = data.scoresheets || {};
 
   // A time counts only if the play at that number is still the one that was stamped.
@@ -132,6 +156,11 @@ export function buildModel(data) {
   const values = valuePlays(pbp, runModel);
 
   const plays = [];
+  // Scoresheet plays whose pairing with the app's plate appearance is in doubt: in a half-inning where
+  // the app has a different number of them, from the first pair whose batters' names don't agree on.
+  // (A plate appearance the app missed shifts every later pair onto another batter's pitches.) They
+  // keep their pitches, as before, but get no worked-out video time.
+  const doubtful = new Set();
   const pbpByGame = groupBy(pbp.filter((e) => text(e.game_id)), (e) => text(e.game_id));
   const appPasByGame = groupBy(appPas.filter((p) => text(p.game_id)), (p) => text(p.game_id));
 
@@ -141,6 +170,8 @@ export function buildModel(data) {
     const app = (appPasByGame.get(game) || []).filter((p) => text(p.result))
       .sort((a, b) => (num(a.pa_number) ?? 0) - (num(b.pa_number) ?? 0));
     const appByHalf = groupBy(app, (p) => halfKey(p.inning, p.half));
+    const pbpPasByHalf = groupBy(events.filter((e) => yes(e.is_pa)), (e) => halfKey(e.inning, e.half));
+    const broken = new Set(); // half-innings where a pair's names disagreed
     const seen = new Map();
     const gamePlays = [];
     for (const e of events) {
@@ -152,6 +183,10 @@ export function buildModel(data) {
         seen.set(k, i + 1);
         const a = (appByHalf.get(k) || [])[i];
         if (a) pitches = pitchesFor(game, a.pa_number);
+        if ((appByHalf.get(k)?.length ?? 0) !== (pbpPasByHalf.get(k)?.length ?? 0)) {
+          if (!a || !sameBatter(a.batter, e.batter)) broken.add(k);
+          if (broken.has(k)) doubtful.add(`${game}|${text(e.event_seq)}`);
+        }
       }
       const code = text(e.event_code);
       const t = videoAt.get(`${game}|${text(e.event_seq)}`);
@@ -218,6 +253,14 @@ export function buildModel(data) {
   }
   for (const p of firstOfHalf.values()) p.leadoff = true;
 
+  // Times stamped by hand win; the others are worked out from the stream's start, if known.
+  for (const p of plays) {
+    if (p.video !== null || !Object.hasOwn(videoStarts, p.game)) continue;
+    if (p.source === 'pbp' && doubtful.has(`${p.game}|${p.seq}`)) continue;
+    p.video = autoVideoTime(p, videoStarts[p.game]);
+    if (p.video !== null) p.videoAuto = true;
+  }
+
   return {
     plays,
     games: buildGames(plays, videoLinks, scoresheetLinks),
@@ -257,6 +300,7 @@ function appPlay(game, row, code, out, pitches) {
     awayBefore: null,
     homeBefore: null,
     pitches,
+    at: num(row.recorded_at), // when the row was recorded (seconds since 1970): for a video time with no pitch
     video: null,
     session: text(row.session_type) === 'bp' ? 'bp' : 'game',
     source: 'app',

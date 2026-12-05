@@ -4,6 +4,7 @@
 // a worked example. Keep it in step with the code it describes (model.js, winprob.js, adjust.js,
 // leaders.js); the few numbers that can drift are passed in. { table: { head, rows } } is a small
 // table of text, and { model: 're' | 'rates' } the run model's full tables, drawn by dash.js.
+import { AUTO_VIDEO_LEAD_SECONDS } from './model.js';
 
 // Worked examples from the fitted run model (winprob.js model(): we, re, swing) and the average
 // swing of a plate appearance (leverage 1). Every number on the page is this league's. Situations
@@ -250,6 +251,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       title: 'Video',
       blocks: [
         { p: 'Where a game has a video and its plays have times, ▶ plays the moment. "Follow the video" highlights the play being shown as the video runs. Tap a point on the win probability chart to jump the video there.' },
+        { p: `A game or live BP session streamed with BaseballCam while its live score was on links its video by itself, with the moment the video starts. A play nobody has stamped by hand then starts ${AUTO_VIDEO_LEAD_SECONDS} seconds before the scorer recorded its first pitch (or, with no pitch, its result). Those times are only as close as the scorer's taps, usually within a few seconds; a stamp from the sheet's Video timestamps window always wins. Plays between pitches (a steal, a pickoff) get no worked-out time. When a game's scoresheet is added, its plate appearances are paired with the app's in order within each half-inning; where the app has a different number of them, the pairs stop getting times from the first one whose batter's name doesn't match, rather than showing another batter's moment. If every time in a game is early or late by the same amount, the sheet's Videos tab has an adjust_seconds column for that game (positive: later in the video).` },
       ],
     },
   ];

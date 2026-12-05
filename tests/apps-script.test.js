@@ -88,9 +88,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 15);
+  assert.equal(api.doGet().version, 16);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 15, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 16, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -208,7 +208,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 15);
+  assert.equal(res.version, 16);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -393,8 +393,8 @@ test('saveVideoLink keeps one link per game in the Videos tab', () => {
   api.saveVideoLink('g2', 'https://www.youtube.com/watch?v=zzzzzzzzzzz');
   api.saveVideoLink('g1', 'https://youtu.be/yyyyyyyyyyy');
   assert.deepEqual(api.ss.getSheetByName('Videos').cells, [
-    ['game_id', 'youtube_link'],
-    ['g1', 'https://www.youtube.com/watch?v=yyyyyyyyyyy'],
+    ['game_id', 'youtube_link', 'started_at', 'adjust_seconds'],
+    ['g1', 'https://www.youtube.com/watch?v=yyyyyyyyyyy', ''], // another video: its start time no longer holds
     ['g2', 'https://www.youtube.com/watch?v=zzzzzzzzzzz'],
   ]);
   assert.throws(() => api.saveVideoLink('g1', 'https://vimeo.com/1'), /isn't a YouTube/);
@@ -454,7 +454,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 15]);
+  assert.deepEqual([a.ok, a.version], [true, 16]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -525,7 +525,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 15]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 16]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
@@ -616,6 +616,89 @@ test('live score: the camera can wait for the next state instead of asking again
   const b2 = api.sleeps();
   assert.equal(read({ since: 0, wait: 20 }).live.balls, 1);
   assert.equal(api.sleeps(), b2);
+});
+
+// ---- Linking a streamed game's video ----
+const VID = 'abcDEF12345';
+function liveVideoSetup(sheets) {
+  const api = load(sheets);
+  api.setup();
+  const key = post(api, { action: 'viewerKey' }).key;
+  const camera = (video) => api.doPost({ postData: { contents: JSON.stringify({ action: 'liveState', key, video }) } });
+  let sent = 0;
+  const scorer = (extra = {}) => post(api, { action: 'live', state: { gameKey: 'k', gameId: 'g1', sentAt: ++sent, ...extra } });
+  return { api, key, camera, scorer, videos: () => api.ss.getSheetByName('Videos')?.cells };
+}
+
+test("stream video: the camera's report is written by the scorer's next live update, not before", () => {
+  const { api, key, camera, scorer, videos } = liveVideoSetup();
+  const startedAt = Date.now() - 60000;
+  scorer();
+  const first = camera({ id: VID, startedAt, gameId: 'g1' });
+  assert.deepEqual([first.ok, first.videoLinked], [true, false]);
+  assert.equal(videos(), undefined, 'the viewer key never writes');
+  assert.equal(scorer().video, 'linked');
+  const cells = videos();
+  assert.deepEqual(cells[0], ['game_id', 'youtube_link', 'started_at', 'adjust_seconds']);
+  assert.deepEqual(cells[1].slice(0, 2), ['g1', `https://www.youtube.com/watch?v=${VID}`]);
+  assert.equal(cells[1][2].getTime(), startedAt);
+  assert.equal(camera({ id: VID, startedAt, gameId: 'g1' }).videoLinked, true);
+  // Once is enough: later updates don't write again
+  cells[1][2] = 'touched';
+  assert.equal(scorer().video, undefined);
+  assert.equal(videos()[1][2], 'touched');
+  // The dashboard gets the start, and when each pitch was recorded, in seconds
+  post(api, { rows: [{ id: 'p1', game_id: 'g1', recorded_at: '2026-11-17T10:00:05.400Z' }], pas: [] });
+  videos()[1][2] = new Date(startedAt);
+  videos()[1][3] = 12;
+  const d = dash(api, key);
+  assert.deepEqual(d.videoStarts, { g1: { at: Math.round(startedAt / 1000) * 1000, adjust: 12 } });
+  assert.equal(d.pitches.rows[0][d.pitches.cols.indexOf('recorded_at')], Date.parse('2026-11-17T10:00:05Z') / 1000);
+});
+
+test('stream video: only for the game that is live, with a real video id and a plausible start', () => {
+  const { camera, scorer, videos } = liveVideoSetup();
+  scorer();
+  const now = Date.now();
+  for (const bad of [
+    { id: VID, startedAt: now, gameId: 'another game' },
+    { id: 'abc', startedAt: now, gameId: 'g1' },
+    { id: `${VID}"`, startedAt: now, gameId: 'g1' },
+    { id: VID, startedAt: now + 3600000, gameId: 'g1' },
+    { id: VID, startedAt: 'soon', gameId: 'g1' },
+    'not an object',
+  ]) {
+    assert.equal(camera(bad).videoLinked, undefined, JSON.stringify(bad));
+    scorer();
+  }
+  assert.equal(videos(), undefined);
+  // Live score turned off: nothing is taken
+  scorer({ off: true });
+  camera({ id: VID, startedAt: now, gameId: 'g1' });
+  // And the scorer's update must be for the same game
+  scorer({ gameId: 'g2' });
+  assert.equal(videos(), undefined);
+});
+
+test('stream video: a game keeps the video it has; the same video gets the earliest start', () => {
+  const old = Date.now() - 3600000;
+  const { camera, scorer, videos } = liveVideoSetup({ Videos: [['game_id', 'youtube_link'], ['g1', 'https://youtu.be/zzzzzzzzzzz'], ['g2', `https://youtu.be/${VID}`]] });
+  scorer();
+  camera({ id: VID, startedAt: old, gameId: 'g1' });
+  assert.equal(scorer().video, 'kept');
+  assert.deepEqual(videos()[1], ['g1', 'https://youtu.be/zzzzzzzzzzz'], 'a link typed in the video tool wins');
+  assert.equal(videos()[0][2], 'started_at', 'an old tab gets the new columns');
+  // The same video (typed by hand) gets its start time; a later one (camera restarted) doesn't move it
+  scorer({ gameId: 'g2' });
+  camera({ id: VID, startedAt: old, gameId: 'g2' });
+  assert.equal(scorer({ gameId: 'g2' }).video, 'linked');
+  camera({ id: VID, startedAt: old + 60000, gameId: 'g2' });
+  scorer({ gameId: 'g2' });
+  assert.equal(videos()[2][2].getTime(), old);
+  camera({ id: VID, startedAt: old - 5000, gameId: 'g2' });
+  scorer({ gameId: 'g2' });
+  assert.equal(videos()[2][2].getTime(), old - 5000);
+  assert.equal(videos().length, 3, 'no new rows');
 });
 
 // ---- Scoresheet upload ----
