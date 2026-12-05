@@ -16,6 +16,8 @@ Not part of the app: nothing here is served or loaded by PitchTracker.
   dropdown: Skylarks games with a video, then the other Skylarks games, then everyone else.
 - `answers/<item id>`: `{text, by, at, game, game_id, question}` written by the page. Read them with
   `ArtifactData list answers`, apply them to the game file as usual (scoresheet skill, step 4), then rebuild that game.
+- `answers/<key>-comment`: the free comment on a whole game (the box shown on every game, notes-only ones
+  included), same shape as an answer with `question: "General comment on the game"`.
 - `approvals/<key>`: `{by, at, game_id}`, written when the user presses "Approve notes" on a game (deleted by Undo).
   The dropdown then says "notes approved" for that game.
 - `implemented` on a game doc (YYYY-MM-DD): set by Claude once the approved game's answers and notes have been
