@@ -94,3 +94,26 @@ test('the live state has everything the graphic draws', () => {
   });
   assert.equal(JSON.stringify(live).length < 2000, true);
 });
+
+test('live BP: the count, the pitcher and the batter with their line in this session', () => {
+  const bpGame = { key: 'bp', gameId: '2026-12-05-BP', mode: 'bp', live: true, teams: [{ name: 'Berlin Skylarks', lineup: [], pitcher: 'Ace' }] };
+  const up = (name, number = '') => ev('batterUp', { name, number });
+  // Kim strikes out, Ruiz walks, Kim singles, then Kim is up again with a ball
+  const s = replay(bpGame, [up('Kim', '12'), ...k(), up('Ruiz'), ...walk(), up('Kim', '12'), ...bip('hit', '1B'),
+    up('Kim', '12'), p('FB', 'OUT', 'TAKE')]);
+  assert.deepEqual(buildLiveState(bpGame, s, 99), {
+    v: 1, mode: 'bp', gameKey: 'bp', gameId: '2026-12-05-BP', changedAt: 99,
+    team: { name: 'Berlin Skylarks', short: 'SKY' },
+    balls: 1, strikes: 0, inPlay: false,
+    pitcher: { name: 'Ace', pitches: 9 },
+    batter: { name: 'Kim', number: '12', line: '1-2, K, 1B' },
+  });
+  // Between at-bats the last batter stays up, with the result just added
+  const after = replay(bpGame, [up('Kim', '12'), ...k()]);
+  assert.deepEqual([after.awaitingBatter, buildLiveState(bpGame, after, 1).batter],
+    [true, { name: 'Kim', number: '12', line: '0-1, Strikeout' }]);
+  // A new pitcher starts at 0 pitches; the ball in play shows until its outcome is chosen
+  const inPlay = replay(bpGame, [up('Kim'), p('FB', 'IN', 'TAKE'), ev('pitcher', { name: 'Bo' }), p('FB', 'IN', 'IN_PLAY')]);
+  const live = buildLiveState(bpGame, inPlay, 1);
+  assert.deepEqual([live.pitcher, live.inPlay], [{ name: 'Bo', pitches: 1 }, true]);
+});

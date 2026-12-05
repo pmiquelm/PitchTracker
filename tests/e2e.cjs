@@ -486,6 +486,22 @@ const OUT = process.argv[2];
   await lastLive(s => s.off === true);
   assert.equal(await L.locator('.liverow').count(), 0);
   await L.waitForSelector('.batter-bar'); // back to the normal tracker
+  // ---- Live BP on the stream: the count, the pitcher and the batter with their line today
+  await L.goto('http://localhost:8765/'); await L.click('[data-act=new-bp]');
+  await L.fill('input[name=t0_team]', 'Berlin Skylarks'); await L.fill('input[name=t0_pitcher]', 'Ace');
+  await L.check('input[name=live]');
+  await L.getByText('Start live BP').click();
+  await lastLive(s => s.mode === 'bp' && s.team.short === 'SKY');
+  await L.fill('#bp-name', 'Kim'); await L.click('[data-act=bp-other]');
+  await lastLive(s => s.batter.name === 'Kim');
+  for (let i = 0; i < 3; i++) await lp('FB', 'IN', 'TAKE');
+  const bpK = await lastLive(s => s.batter.line === '0-1, Strikeout');
+  assert.deepEqual([bpK.pitcher, bpK.balls, bpK.strikes, 'inning' in bpK], [{ name: 'Ace', pitches: 3 }, 0, 0, false]);
+  await L.waitForSelector('.bp-live .ok');
+  await L.screenshot({ path: OUT + '/23-live-bp.png' });
+  await L.click('[data-act=menu]'); await L.click('dialog [data-act=live-toggle]');
+  await lastLive(s => s.off === true);
+  assert.equal(await L.locator('.bp-live').count(), 0);
   await liveCtx.close();
   // ---- Declining a link: not connected, and not asked again at every launch
   const wary = await browser.newContext({ ...devices['iPhone 14'] });
