@@ -417,9 +417,12 @@ function loadText(l = lastLoad) {
   const sv = l.server;
   const parts = [`waiting for the sheet ${msText(l.wait)}`];
   if (sv && typeof sv.total === 'number') {
-    const reads = ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash']
+    // headers and rows: scripts since version 19; the tab names before that.
+    const reads = ['open', 'headers', 'rows', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash']
       .filter((k) => typeof sv[k] === 'number').map((k) => `${k} ${msText(sv[k])}`).join(', ');
-    parts.push(`of which the script took ${msText(sv.total)} (${reads}) and Google ${msText(Math.max(0, l.wait - sv.total))}`);
+    const via = typeof sv.via === 'string' ? `, read ${sv.via}` : '';
+    parts.push(`of which the script took ${msText(sv.total)} (${reads}${via}) and Google ${msText(Math.max(0, l.wait - sv.total))}`);
+    if (typeof sv.fallback === 'string') parts.push(`the Sheets API failed: ${sv.fallback}`);
   }
   parts.push(`download ${msText(l.download)} (${Math.round(l.bytes / 1024)} KB)`);
   if (l.unchanged) parts.push('nothing had changed');
