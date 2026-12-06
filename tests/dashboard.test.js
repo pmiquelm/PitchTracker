@@ -1,7 +1,7 @@
 // The team dashboard's numbers (dashboard/model.js), from data shaped like the script sends it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS, battedBalls } from '../dashboard/model.js';
+import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS, battedBalls, speeds, speedLine, speedByGame, SPEED_COUNT_GROUPS } from '../dashboard/model.js';
 
 const tab = (cols, rows) => ({ cols, rows: rows.map((r) => cols.map((c) => r[c] ?? '')) });
 const PBP_COLS = ['game_id', 'date', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team', 'batter', 'pitcher',
@@ -332,4 +332,46 @@ test('balls in play: how they were hit, where they went, which pitch, hit or not
   const pitchRow = Object.fromEntries(b.byPitch.map((r) => [r.key, r]));
   assert.deepEqual([pitchRow.IN.n, pitchRow.IN.h, pitchRow.OUT.n, pitchRow.OUT.h, pitchRow.FB.n, pitchRow.CB.n], [1, 1, 1, 0, 1, 1]);
   assert.equal(battedBalls([]).total.n, 0);
+});
+
+// ---- pitch speed ----
+test("pitch speed: the radar's speed comes with each pitch; pitches without one are left out of every number", () => {
+  const BP = '2026-12-06-BP';
+  const COLS = [...PITCH_COLS, 'pitcher_pitch_count', 'speed_mph'];
+  const p = (pa, n, type, result, mph, count) => pitch(BP, pa, n, type, 'IN', result === 'ball' ? 'TAKE' : result === 'in_play' ? 'IN_PLAY' : 'SWING', result,
+    { session_type: 'bp', pitcher: 'Ace', pitcher_pitch_count: count, speed_mph: mph });
+  const data = {
+    pas: tab(PA_COLS, [{ game_id: BP, pa_number: 1, batter: 'Kim', pitcher: 'Ace', result: '1B', batting_team: 'Sky', pitching_team: 'Sky', session_type: 'bp' }]),
+    pitches: tab(COLS, [
+      p(1, 1, 'FB', 'ball', 61.5, 1), p(1, 2, 'FB', 'swinging_strike', 63, 2), p(1, 3, 'CB', 'ball', 52, 3),
+      p(1, 4, 'FB', 'in_play', '', 4), // no reading
+      p(1, 5, 'FB', 'ball', 300, 5), // not a believable speed: none
+    ]),
+  };
+  const m = buildModel(data);
+  const pitches = m.plays.flatMap((x) => x.pitches);
+  assert.deepEqual(pitches.map((x) => [x.mph, x.count]), [[61.5, 1], [63, 2], [52, 3], [null, 4], [null, 5]]);
+  const sp = speeds(pitches);
+  assert.deepEqual([sp.timed, sp.pitches, sp.max, sp.min], [3, 5, 63, 52]);
+  assert.ok(Math.abs(sp.avg - (61.5 + 63 + 52) / 3) < 1e-9);
+  assert.deepEqual(sp.byType.map((t) => [t.type, t.timed, t.avg, t.max]), [['FB', 2, 62.25, 63], ['CB', 1, 52, 52]]);
+  assert.equal(sp.gap, 10.25);
+  // Bands of 5 mph, fastest first, with how batters handled them
+  assert.deepEqual(sp.bands.map((b) => [b.from, b.timed, b.swings, b.whiffs, b.balls, b.inPlay]), [[60, 2, 1, 1, 1, 0], [50, 1, 0, 0, 1, 0]]);
+  assert.deepEqual(sp.byCount.map((g) => [g.from, g.timed]), [[1, 3]]);
+  assert.deepEqual(speedLine([]), { timed: 0, pitches: 0, avg: null, max: null, min: null });
+  assert.equal(speeds(pitches.filter((x) => x.type === 'FB')).gap, null, 'no curveball: no gap');
+  const games = speedByGame(m.plays, m.games);
+  assert.deepEqual(games.map((g) => [g.id, g.timed, g.max, g.fb.avg]), [[BP, 3, 63, 62.25]]);
+  // A session with no speed at all has nothing to show
+  assert.deepEqual(speedByGame(buildModel(sample()).plays, buildModel(sample()).games), []);
+  assert.equal(speeds(buildModel(sample()).plays.flatMap((x) => x.pitches)).timed, 0);
+});
+
+test('pitch speed: by pitch count in the game, in groups of 15', () => {
+  assert.deepEqual(SPEED_COUNT_GROUPS[0], [1, 15]);
+  const list = [[1, 70], [15, 70], [16, 68], [40, 66], [80, 60], [null, 99]].map(([count, mph]) => ({ type: 'FB', count, mph }));
+  const sp = speeds(list);
+  assert.deepEqual(sp.byCount.map((g) => [g.from, g.to, g.timed, g.avg]), [[1, 15, 2, 70], [16, 30, 1, 68], [31, 45, 1, 66], [76, Infinity, 1, 60]]);
+  assert.equal(sp.timed, 6, 'a pitch without a count still counts everywhere else');
 });

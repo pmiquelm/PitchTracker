@@ -616,9 +616,10 @@ export function teamShort(name) {
 
 // Everything the camera's score graphic shows, ready to draw (no baseball rules on that side).
 // `changedAt` is when the last event was tapped, so the camera can line the change up with
-// its delayed stream.
-export function buildLiveState(game, state, changedAt) {
-  if (state.bp) return buildBpLiveState(game, state, changedAt);
+// its delayed stream. `pitchId` is the id of the pitch that event recorded ('' if it wasn't a
+// pitch): its Pitches row's id, so the camera can send that pitch's radar speed to the sheet.
+export function buildLiveState(game, state, changedAt, pitchId = '') {
+  if (state.bp) return buildBpLiveState(game, state, changedAt, pitchId);
   const two = state.teams.length > 1;
   const team = (i) => {
     const t = state.teams[i];
@@ -632,6 +633,7 @@ export function buildLiveState(game, state, changedAt) {
     gameKey: game.key,
     gameId: game.gameId,
     changedAt: changedAt || 0,
+    pitchId: pitchId || '',
     away: team(0),
     home: two ? team(1) : null,
     inning: state.inning,
@@ -649,7 +651,7 @@ export function buildLiveState(game, state, changedAt) {
 // Live BP on the camera's graphic: the team, the count, the pitcher and the batter with what
 // they've done in this session. No score, inning, outs or runners. Between at-bats the last batter
 // stays up (with their new line) until the next one is picked.
-function buildBpLiveState(game, state, changedAt) {
+function buildBpLiveState(game, state, changedAt, pitchId) {
   const t = state.teams[0];
   const batter = currentBatter(state);
   return {
@@ -658,6 +660,7 @@ function buildBpLiveState(game, state, changedAt) {
     gameKey: game.key,
     gameId: game.gameId,
     changedAt: changedAt || 0,
+    pitchId: pitchId || '',
     team: { name: t.name, short: teamShort(t.name) },
     balls: state.balls,
     strikes: state.strikes,

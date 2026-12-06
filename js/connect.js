@@ -115,6 +115,37 @@ export function decodeViewerLink(input) {
   return { url: `https://script.google.com/macros/s/${m[1]}/exec`, key: m[2] };
 }
 
+// Camera codes, for BaseballCam (pasted into its Live score settings), again with their own names:
+//   cam=<deployment id>.<camera key>
+//   camera=<base64url JSON {v, u, k}>   (non-standard addresses)
+// The camera key reads the live score and writes only pitch speeds and the stream's video link
+// (see Code.gs), so a camera code can never add or change pitches. BaseballCam reads it the same
+// way (LiveScore.swift, ViewerLink).
+export function buildCameraCode({ url, key }) {
+  const m = STANDARD_URL.exec(url);
+  if (m && isValidToken(key)) return `cam=${m[1]}.${key}`;
+  return `camera=${toBase64Url(JSON.stringify({ v: 1, u: url, k: key }))}`;
+}
+
+// Returns { url, key } or null. Accepts the code alone or inside other text (a shared message).
+export function decodeCameraCode(input) {
+  if (!input) return null;
+  const s = String(input).trim();
+  const long = /(?:^|[\s#&?])camera=([^&\s#]+)/.exec(s);
+  if (long) {
+    try {
+      const data = JSON.parse(fromBase64Url(long[1]));
+      if (data.v !== 1 || !isValidScriptUrl(data.u) || !isValidToken(data.k)) return null;
+      return { url: data.u, key: data.k };
+    } catch {
+      return null;
+    }
+  }
+  const short = /(?:^|[\s#&?])cam=([^&\s#]+)/.exec(s);
+  const m = short && SHORT_CODE.exec(short[1]);
+  return m ? { url: `https://script.google.com/macros/s/${m[1]}/exec`, key: m[2] } : null;
+}
+
 export const isViewerLinkHash = (hash) => /(?:^|[#&])(v|view)=/.test(hash || '');
 
 // A short, human-checkable code for a sheet ("K7Q-X2M"): the first 30 bits of a

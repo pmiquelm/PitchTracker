@@ -99,6 +99,9 @@ export const OUTCOME_LABELS = {
   CI: "Catcher's interference",
 };
 
+// A speed the dashboard believes: a number in the range the script accepts.
+const speedOf = (v) => { const n = num(v); return n !== null && n >= 10 && n <= 125 ? n : null; };
+
 function pitchOf(p) {
   return {
     type: text(p.pitch_type),
@@ -110,11 +113,13 @@ function pitchOf(p) {
     inPa: num(p.pitch_in_pa),
     paEnd: text(p.pa_end), // 'strikeout' or 'walk' on the pitch that ended the plate appearance
     at: num(p.recorded_at), // when the scorer recorded it, seconds since 1970 (for video times)
+    count: num(p.pitcher_pitch_count), // the pitcher's n-th pitch of the game
+    mph: speedOf(p.speed_mph), // the camera's radar reading (PitchSpeeds tab), null if none
   };
 }
 
 // A play with no time stamped by hand, in a game whose video has a start time (the camera's
-// stream, linked through the live score), starts this long before its first pitch was recorded:
+// stream, linked with its camera key), starts this long before its first pitch was recorded:
 // the batter stepping in, the pitch itself, and the scorer's tap a few seconds after it.
 export const AUTO_VIDEO_LEAD_SECONDS = 10;
 const MAX_VIDEO_SECONDS = 48 * 3600;
@@ -698,6 +703,69 @@ export function players(plays, role) {
 export function better(m, v, t) {
   if (m.neutral || v === null || v === undefined || t === null || t === undefined || v === t) return 0;
   return (v > t) === !m.lowGood ? 1 : -1;
+}
+
+// ---- pitch speed ----
+// The camera (BaseballCam) reads each pitch with its radar and writes the speed to the PitchSpeeds
+// tab, by the pitch's id; the script joins it to the pitch (speed_mph). Pitches without one (no
+// radar, or a reading the camera couldn't tie to the pitch) are left out of every number here.
+
+// Average, top and lowest speed of a list of pitches, over those with a speed.
+export function speedLine(pitches) {
+  const v = pitches.map((p) => p.mph).filter((x) => x !== null && x !== undefined);
+  return {
+    timed: v.length,
+    pitches: pitches.length,
+    avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null,
+    max: v.length ? Math.max(...v) : null,
+    min: v.length ? Math.min(...v) : null,
+  };
+}
+
+// The pitcher's n-th pitch of the game, in groups: is the arm still as quick late in the outing?
+export const SPEED_COUNT_GROUPS = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75], [76, Infinity]];
+export const SPEED_BAND = 5; // mph in each band of `speedBands`
+
+// Everything the speed section shows for a list of pitches (a pitcher's, or those a hitter saw).
+export function speeds(pitches) {
+  const timed = pitches.filter((p) => p.mph !== null && p.mph !== undefined);
+  const all = speedLine(pitches);
+  const byType = [...groupBy(timed, (p) => p.type || '')]
+    .map(([type, list]) => ({ type, ...speedLine(list), usage: ratio(list.length, timed.length) }))
+    .sort((a, b) => b.timed - a.timed);
+  const fb = byType.find((t) => t.type === 'FB');
+  const cb = byType.find((t) => t.type === 'CB');
+  const byCount = SPEED_COUNT_GROUPS.map(([from, to]) => ({
+    from, to, ...speedLine(timed.filter((p) => p.count !== null && p.count >= from && p.count <= to)),
+  })).filter((g) => g.timed);
+  // How batters handled the pitches at each speed, in bands of SPEED_BAND mph, fastest first.
+  const bands = [...groupBy(timed, (p) => Math.floor(p.mph / SPEED_BAND) * SPEED_BAND)]
+    .map(([from, list]) => ({ from, to: from + SPEED_BAND, ...speedLine(list), ...pitchNumbers(list, false), timed: list.length,
+      inPlay: list.filter((p) => p.result === 'in_play').length }))
+    .sort((a, b) => b.from - a.from);
+  return {
+    ...all,
+    byType,
+    // How much slower the curveball is than the fastball: the bigger, the harder to time.
+    gap: fb && cb ? fb.avg - cb.avg : null,
+    byCount,
+    bands,
+  };
+}
+
+// Speed game by game, newest first, for the games with at least one timed pitch.
+export function speedByGame(plays, games) {
+  const by = groupBy(plays, (p) => p.game);
+  return games.slice().sort((a, b) => compareGames(b, a)).filter((g) => by.has(g.id)).map((g) => {
+    const pitches = by.get(g.id).flatMap((p) => p.pitches);
+    return {
+      id: g.id,
+      title: g.title,
+      label: g.date ? g.date.slice(5).replace('-', '/') + (g.number ? ` G${g.number}` : '') : g.title,
+      ...speedLine(pitches),
+      fb: speedLine(pitches.filter((p) => p.type === 'FB')),
+    };
+  }).filter((g) => g.timed);
 }
 
 export function filterSession(plays, session) {
