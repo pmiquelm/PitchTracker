@@ -7,9 +7,9 @@ import {
 } from './game.js';
 import { sendLive, endLive, stopLive, getLiveStatus, onLiveStatus } from './live.js';
 import {
-  initSync, syncNow, syncSoon, refreshPending, onSyncStatus, getSyncStatus, testConnection, fetchRosters, fetchViewerKey,
+  initSync, syncNow, syncSoon, refreshPending, onSyncStatus, getSyncStatus, testConnection, fetchRosters, fetchSheetGames, fetchViewerKey,
 } from './sync.js';
-import { findByName, findByNumber } from './roster.js';
+import { findByName, findByNumber, rosterForTeam } from './roster.js';
 import { backupJSON, exportCSV, exportPaCSV, importBackup } from './backup.js';
 import { buildSetupLink, buildViewerLink, decodeConnect, isSetupLinkHash, isValidScriptUrl, sheetCode } from './connect.js';
 import qrcodegen from './vendor/qrcodegen.js';
@@ -342,6 +342,8 @@ async function showSetup() {
   app.classList.remove('tracker-mode');
   const today = localDate();
   let { rosters, fetchedAt } = await db.getRosters();
+  let { games: sheetGames, fetchedAt: gamesFetchedAt } = await db.getSheetGames();
+  const localIds = new Set((await db.listGames()).map((g) => g.gameId.trim()));
   const connected = !!settingsCache.url;
   // Team 0 is the away team (bats in the top of each inning), team 1 the home team.
   const teamForm = (t, title) => `
@@ -368,6 +370,7 @@ async function showSetup() {
     </header>
     <main class="page">
       <form id="setup" autocomplete="off">
+        ${connected || sheetGames.length ? '<div class="existing-game" id="existing-game"></div>' : ''}
         <label>Game ID<input name="gameId" required value="${today}-" autocapitalize="characters" pattern="\\s*\\d{4}-\\d{2}-\\d{2}.*" title="Start with the date, like ${today}-OPPONENT GAME 1"></label>
         <p class="muted small">Starts with the game's date (YYYY-MM-DD). For a doubleheader add GAME 1 or GAME 2.</p>
         ${connected ? '<div class="roster-status" id="roster-status"></div>' : ''}
@@ -427,6 +430,70 @@ async function showSetup() {
   };
   if (connected) refreshRosters(true); else drawRosters(); // the saved copy is shown meanwhile, and used offline
   wireRosterInputs(form, (t) => chosen[t]?.players);
+
+  // A game already in the sheet (scored from its scoresheet): pick it to track its pitches under
+  // the same game ID, with its teams, starting lineups and pitchers filled in.
+  let gamesError = connected ? null : '';
+  let gamesLoading = connected;
+  let picked = '';
+  const drawGames = () => {
+    const box = document.getElementById('existing-game');
+    if (!box) return;
+    const when = gamesFetchedAt ? ` · ${new Date(gamesFetchedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : '';
+    const status = gamesLoading ? 'Loading games…'
+      : gamesError ? `Games not loaded: ${esc(gamesError)}${sheetGames.length ? ' <span class="muted">(using the saved list)</span>' : ''}`
+      : sheetGames.length ? `${sheetGames.length} game${sheetGames.length > 1 ? 's' : ''} in the sheet${when}`
+      : 'No games in the sheet’s PlayByPlay tab yet.';
+    box.innerHTML = `
+      <label>Game already in the sheet <span class="muted">(optional)</span>
+        <select name="sheet_game" ${sheetGames.length ? '' : 'disabled'}>
+          <option value="">— a new game —</option>
+          ${sheetGames.map((g, i) => `<option value="${i}" ${g.id === picked ? 'selected' : ''}>${esc(g.id)}${
+            g.teams[0].name && g.teams[1].name ? ` (${esc(g.teams[0].name)} @ ${esc(g.teams[1].name)})` : ''}${
+            localIds.has(g.id) ? ' · on this phone' : ''}</option>`).join('')}
+        </select></label>
+      <div class="roster-status"><span class="small ${gamesError ? 'roster-error' : 'muted'}">${status}</span>
+        ${connected ? `<button type="button" data-act="refresh-games" ${gamesLoading ? 'disabled' : ''}>↻ Games</button>` : ''}</div>`;
+  };
+  const refreshGames = async (quiet) => {
+    gamesLoading = true;
+    drawGames();
+    try {
+      ({ games: sheetGames, fetchedAt: gamesFetchedAt } = await fetchSheetGames());
+      gamesError = null;
+      if (!quiet) toast(sheetGames.length ? `${sheetGames.length} game${sheetGames.length > 1 ? 's' : ''} loaded` : 'No games in the sheet yet');
+    } catch (err) {
+      gamesError = err.message;
+    }
+    gamesLoading = false;
+    if (document.body.contains(form)) drawGames();
+  };
+  // Fills the form from a sheet game. A roster named like the team gives the numbers.
+  const useSheetGame = (g) => {
+    picked = g.id;
+    form.querySelector('[name="gameId"]').value = g.id;
+    g.teams.forEach((team, t) => {
+      const roster = rosterForTeam(rosters, team.name);
+      chosen[t] = roster;
+      const players = roster?.players;
+      form.querySelector(`[name="t${t}_team"]`).value = team.name || (t ? 'Home' : 'Away');
+      form.querySelector(`[name="t${t}_pitcher"]`).value = findByName(players, team.pitcher)?.name || team.pitcher;
+      team.lineup.forEach((name, i) => {
+        const p = findByName(players, name);
+        form.querySelector(`[name="t${t}_name${i}"]`).value = p?.name || name;
+        form.querySelector(`[name="t${t}_num${i}"]`).value = p?.number || '';
+      });
+    });
+    drawRosters();
+    if (localIds.has(g.id)) toast('This game is on this phone already. To keep tracking it, open it from the Games list instead');
+    else toast(`Filled in from the sheet: ${esc(g.id)}`);
+  };
+  if (connected) refreshGames(true); else drawGames();
+  form.addEventListener('change', (e) => {
+    if (e.target.name !== 'sheet_game') return;
+    const g = sheetGames[e.target.value];
+    if (g) useSheetGame(g); else picked = '';
+  });
   form.addEventListener('change', (e) => {
     const m = /^t(\d)_roster$/.exec(e.target.name || '');
     if (!m) return;
@@ -445,6 +512,7 @@ async function showSetup() {
     if (!btn) return;
     if (btn.dataset.act === 'back') showHome();
     else if (btn.dataset.act === 'refresh-rosters') refreshRosters(false);
+    else if (btn.dataset.act === 'refresh-games') refreshGames(false);
     else if (btn.dataset.act === 'pick') {
       const t = Number(btn.dataset.team);
       if (chosen[t]) showRosterPicker(form, t, chosen[t]);

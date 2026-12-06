@@ -133,9 +133,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 19);
+  assert.equal(api.doGet().version, 20);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 19, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 20, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -253,7 +253,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 19);
+  assert.equal(res.version, 20);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -425,6 +425,34 @@ test('the tool lists plays in at-bat order: an at-bat, then what happened during
   assert.deepEqual(JSON.parse(JSON.stringify(api.videoToolEvents(G1))).events.map((e) => e.code), ['1B', 'FO', 'SB', 'WP', 'PK', 'K']);
 });
 
+test('games action lists PlayByPlay games with teams, starting lineups and pitchers', () => {
+  const G2 = '2026-05-02-TIGERS';
+  const row = (game, date, seq, half, slot, batter, pitcher) => PBP_HEADERS.map((h) => ({
+    game_id: game, date, event_seq: seq, inning: 1, half, lineup_slot: slot, batter, pitcher, is_pa: 1,
+    batting_team: half === 'top' ? 'Skylarks' : 'Flamingos', fielding_team: half === 'top' ? 'Flamingos' : 'Skylarks',
+  })[h] ?? '');
+  const api = withPbp([
+    row(G1, '2026-04-11', 3, 'bottom', 1, 'Gimon Carlos', 'Ace'),
+    row(G1, '2026-04-11', 1, 'top', 1, 'Tournoux Syan', 'Lefty'),
+    row(G1, '2026-04-11', 2, 'top', 2, 'Leidinger Max', 'Lefty'),
+    row(G1, '2026-04-11', 4, 'top', 1, 'Pinch Hitter', 'Reliever'), // later: not the starter
+    row(G2, '2026-05-02', 1, 'top', 1, 'Someone', 'Who'),
+  ]);
+  const res = post(api, { action: 'games' });
+  assert.equal(res.ok, true);
+  const games = JSON.parse(JSON.stringify(res.games));
+  assert.deepEqual(games.map((g) => g.id), [G2, G1], 'newest first');
+  const g = games[1];
+  assert.deepEqual(g.teams.map((t) => [t.name, t.pitcher]), [['Skylarks', 'Ace'], ['Flamingos', 'Lefty']]);
+  assert.deepEqual(g.teams[0].lineup, ['Tournoux Syan', 'Leidinger Max', '', '', '', '', '', '', '']);
+  assert.deepEqual(g.teams[1].lineup.slice(0, 2), ['Gimon Carlos', '']);
+  // Token only, and a sheet without PlayByPlay just has no games
+  assert.equal(api.doPost({ postData: { contents: JSON.stringify({ token: 'no', action: 'games' }) } }).ok, false);
+  const empty = load();
+  empty.setup();
+  assert.deepEqual(JSON.parse(JSON.stringify(post(empty, { action: 'games' }).games)), []);
+});
+
 test('the tool explains a missing PlayByPlay tab', () => {
   const api = load();
   assert.throws(() => api.videoToolGames(), /no PlayByPlay tab/);
@@ -499,7 +527,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 19]);
+  assert.deepEqual([a.ok, a.version], [true, 20]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -601,7 +629,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   assert.equal(first.ms.via, 'tab by tab', 'without the Sheets API');
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 19]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 20]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
