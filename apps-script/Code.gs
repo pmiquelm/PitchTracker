@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 17;
+const VERSION = 18;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -321,6 +321,14 @@ const DASH_PITCH_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitchi
 const DASH_PA_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
   'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'batted_ball', 'fielder', 'session_type', 'recorded_at'];
 const DASH_VIDEO_TIME_COLUMNS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds'];
+// The PlayByPlay columns the dashboard reads (dashboard/model.js and winprob.js): not the video
+// formula, which works out every row's time from VideoTimes and takes seconds to read.
+const DASH_PBP_COLUMNS = ['game_id', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team',
+  'batter', 'pitcher', 'event_code', 'event_desc', 'is_pa', 'is_ab', 'is_hit', 'bases', 'outs_before',
+  'runner_1b_before', 'runner_2b_before', 'runner_3b_before', 'base_state_before', 'outs_on_play', 'outs_after',
+  'runner_1b_after', 'runner_2b_after', 'runner_3b_after', 'runs_on_play', 'rbi', 'away_score_before',
+  'home_score_before', 'error_fielder', 'error_position', 'outs_after_no_error', 'bases_after_no_error',
+  'runs_no_error', 'fielders', 'runner'];
 
 // The current viewer key, made the first time it's asked for. `renew` replaces it.
 function viewerKey_(renew) {
@@ -347,7 +355,7 @@ function dashboard_(body) {
     const data = {
       pitches: timed('pitches', () => readTab_(ss, SHEET_NAME, DASH_PITCH_COLUMNS, true)),
       pas: timed('pas', () => readTab_(ss, PA_SHEET_NAME, DASH_PA_COLUMNS, true)),
-      pbp: timed('pbp', () => readTab_(ss, PBP_SHEET_NAME, null, false)),
+      pbp: timed('pbp', () => readTab_(ss, PBP_SHEET_NAME, DASH_PBP_COLUMNS, false)),
       videoTimes: timed('videoTimes', () => readTab_(ss, VIDEO_TIMES_SHEET_NAME, DASH_VIDEO_TIME_COLUMNS, false)),
       videos: videoLinksOf_(videos),
       // When each streamed game's video starts, so the dashboard can work out its plays' times.
@@ -373,30 +381,34 @@ function dashboard_(body) {
   }
 }
 
-// A tab as {cols, rows}: the given columns (or all, except PlayByPlay's video formula), found by
-// header name, so a moved column never mixes data up. Rows without a game and deleted rows are
-// left out; dates become 'yyyy-MM-dd', except recorded_at: seconds since 1970, for video times.
+// A tab as {cols, rows}: the given columns, found by header name, so a moved column never mixes
+// data up. Only the block from the first to the last of them is read, so columns after it (such as
+// PlayByPlay's video formula, the slowest thing in the sheet to read) are never touched. Rows
+// without a game and deleted rows are left out; dates become 'yyyy-MM-dd', except recorded_at:
+// seconds since 1970, for video times.
 function readTab_(ss, name, wanted, dropDeleted) {
   const sheet = ss.getSheetByName(name);
   const lastRow = sheet ? sheet.getLastRow() : 0;
   const lastCol = sheet ? sheet.getLastColumn() : 0;
-  if (lastRow < 1 || lastCol < 1) return { cols: wanted || [], rows: [] };
-  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
-  const header = values[0].map(cellText);
-  // PlayByPlay's video column is a formula over VideoTimes, which is sent as it is.
-  const cols = (wanted || header.filter((h, i) => h && h !== 'video' && !/^=/.test(h) && header.indexOf(h) === i));
-  const at = cols.map((h) => header.indexOf(h));
+  const none = { cols: wanted, rows: [] };
+  if (lastRow < 2 || lastCol < 1) return none;
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(cellText);
   const game = header.indexOf('game_id');
+  if (game < 0) return none;
   const deleted = dropDeleted ? header.indexOf('deleted') : -1;
+  const at = wanted.map((h) => header.indexOf(h));
+  const used = at.concat([game, deleted]).filter((i) => i >= 0);
+  const first = Math.min.apply(null, used);
+  const values = sheet.getRange(2, first + 1, lastRow - 1, Math.max.apply(null, used) - first + 1).getValues();
   const tz = ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'UTC';
   const rows = [];
-  for (let r = 1; r < values.length; r++) {
+  for (let r = 0; r < values.length; r++) {
     const row = values[r];
-    if (game < 0 || !cellText(row[game])) continue;
-    if (deleted >= 0 && (row[deleted] === true || cellText(row[deleted]).toUpperCase() === 'TRUE')) continue;
-    rows.push(at.map((i, j) => (i < 0 ? '' : cols[j] === 'recorded_at' ? epochSeconds_(row[i]) : dashValue_(row[i], tz))));
+    if (!cellText(row[game - first])) continue;
+    if (deleted >= 0 && (row[deleted - first] === true || cellText(row[deleted - first]).toUpperCase() === 'TRUE')) continue;
+    rows.push(at.map((i, j) => (i < 0 ? '' : wanted[j] === 'recorded_at' ? epochSeconds_(row[i - first]) : dashValue_(row[i - first], tz))));
   }
-  return { cols: cols, rows: rows };
+  return { cols: wanted, rows: rows };
 }
 
 // A date cell (or text a date can be read from) as whole seconds since 1970; '' if it isn't one.
