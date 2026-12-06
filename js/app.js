@@ -132,6 +132,7 @@ async function showHome() {
     <header class="bar">
       <h1>PitchTracker</h1>
       ${badgeHTML()}
+      <button class="icon gear" data-act="settings" aria-label="Settings">⚙︎</button>
     </header>
     <main class="page">
       ${isStandalone() ? '' : installNoticeHTML()}
@@ -150,16 +151,16 @@ async function showHome() {
         <button class="big" data-act="new-bp">＋ Live BP</button>
       </div>
       <h2>Games</h2>
-      <ul class="list">
-        ${games.map((g) => `<li><button class="row" data-act="open" data-key="${esc(g.key)}">
+      <ul class="list" id="game-list">
+        ${games.map((g, i) => `<li${i >= RECENT_GAMES ? ' class="more" hidden' : ''}><button class="row" data-act="open" data-key="${esc(g.key)}">
             <strong>${esc(g.gameId)}${isBp(g) ? ' <span class="tag">Live BP</span>' : ''}</strong>
             <span>${new Date(g.createdAt).toLocaleString()}</span></button></li>`).join('')
           || '<li class="muted">No games yet.</li>'}
       </ul>
-      <div class="row-buttons">
-        <button data-act="settings">Settings</button>
-        <label class="button">Import backup<input type="file" accept=".json,application/json" hidden id="import-file"></label>
-      </div>
+      ${games.length > RECENT_GAMES ? `<button class="show-more" data-act="more-games" aria-expanded="false">
+        <span>Show ${games.length - RECENT_GAMES} more</span> <span class="chev" aria-hidden="true">▾</span></button>` : ''}
+      ${settingsCache.url && settingsCache.token
+        ? '<button class="big dash-button" data-act="open-dash">Open team dashboard ↗</button>' : ''}
     </main>`;
 
   app.onclick = (e) => {
@@ -170,6 +171,8 @@ async function showHome() {
     else if (act === 'new-bp') showBpSetup();
     else if (act === 'open') showTracker(btn.dataset.key);
     else if (act === 'settings') showSettings();
+    else if (act === 'more-games') toggleMoreGames(btn);
+    else if (act === 'open-dash') dashboardLinkAction(btn);
     else if (act === 'sync') showSyncDialog();
     else if (act === 'paste-link') pasteInto(document.getElementById('connect-input'));
     else if (act === 'paste-connect') pasteAndConnect();
@@ -182,19 +185,15 @@ async function showHome() {
       });
     }
   };
-  document.getElementById('import-file').onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const r = await importBackup(file);
-      toast(`Imported ${esc(r.game.gameId)}: ${r.added} new events`);
-      await refreshPending();
-      syncSoon(0);
-      showHome();
-    } catch (err) {
-      toast(`Import failed: ${esc(err.message)}`, 'error');
-    }
-  };
+}
+
+// The home screen shows the newest games only; the rest fold out under this button.
+const RECENT_GAMES = 2;
+function toggleMoreGames(btn) {
+  const open = btn.getAttribute('aria-expanded') !== 'true';
+  document.querySelectorAll('#game-list li.more').forEach((li) => { li.hidden = !open; });
+  btn.setAttribute('aria-expanded', String(open));
+  btn.firstElementChild.textContent = open ? 'Show fewer' : `Show ${document.querySelectorAll('#game-list li.more').length} more`;
 }
 
 // The "install the app" box on the home screen, different per platform.
@@ -1531,6 +1530,12 @@ async function showSettings() {
       <h2>Use a setup link</h2>
       <input id="connect-input" placeholder="Paste a setup link" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div class="row-buttons"><button data-act="paste-link">Paste</button><button data-act="connect">Connect</button></div>
+      <h2>Backups</h2>
+      <p class="muted small">Load a game from a backup file (made with <em>Back up game (file)</em> in a game's menu).
+        Pitches already on this phone are kept; only new ones are added.</p>
+      <div class="row-buttons">
+        <label class="button">Import backup<input type="file" accept=".json,application/json" hidden id="import-file"></label>
+      </div>
       <h2>Status</h2>
       <ul class="facts">
         <li>Pitches waiting to upload: <strong>${s.pending}</strong></li>
@@ -1544,6 +1549,19 @@ async function showSettings() {
   appVersion().then((v) => { const el = document.getElementById('app-version'); if (el) el.textContent = v; });
   if (settings.url) sheetCode(settings.url).then((c) => { const el = document.getElementById('my-sheet-code'); if (el) el.textContent = c; });
   const form = document.getElementById('settings');
+  document.getElementById('import-file').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const r = await importBackup(file);
+      toast(`Imported ${esc(r.game.gameId)}: ${r.added} new events`);
+      await refreshPending();
+      syncSoon(0);
+      showHome();
+    } catch (err) {
+      toast(`Import failed: ${esc(err.message)}`, 'error');
+    }
+  };
   app.onclick = async (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
