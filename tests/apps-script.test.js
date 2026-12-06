@@ -75,10 +75,10 @@ function load(sheets = {}) {
   };
   vm.createContext(ctx);
   vm.runInContext(`${readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8')}
-    this.api = { setup, doPost, doGet, HEADERS, PA_HEADERS, youtubeId, scoresheetUrl, columnLetter, pbpVideoFormula,
+    this.api = { setup, doPost, doGet, HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, youtubeId, scoresheetUrl, columnLetter, pbpVideoFormula,
       videoToolGames, videoToolEvents, saveVideoLink, setVideoTime };`, ctx);
-  const { HEADERS, PA_HEADERS, ...fns } = ctx.api;
-  return { ss, props, ...fns, HEADERS: [...HEADERS], PA_HEADERS: [...PA_HEADERS], // copied out of the sandbox for deepEqual
+  const { HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, ...fns } = ctx.api;
+  return { ss, props, ...fns, HEADERS: [...HEADERS], PA_HEADERS: [...PA_HEADERS], DASH_PBP_COLUMNS: [...DASH_PBP_COLUMNS], // copied out of the sandbox for deepEqual
     sleeps: () => sleeps, onSleep: (fn) => { onSleep = fn; } };
 }
 
@@ -89,9 +89,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 17);
+  assert.equal(api.doGet().version, 18);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 17, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 18, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -209,7 +209,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 17);
+  assert.equal(res.version, 18);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -455,7 +455,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 17]);
+  assert.deepEqual([a.ok, a.version], [true, 18]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -492,18 +492,38 @@ test('the dashboard gets every tab by header name, without deleted rows or the v
   api.setVideoTime(G1, 2, 75, LINK);
   api.saveVideoLink(G1, LINK);
   const { key } = post(api, { action: 'viewerKey' });
+  // Every cell of PlayByPlay the dashboard reads below the header.
+  const pbpSheet = api.ss.getSheetByName('PlayByPlay');
+  const videoCol = pbpSheet.cells[0].findIndex((h) => /^=\{"video"/.test(h)) + 1;
+  assert.ok(videoCol > PBP_HEADERS.length, 'the test sheet has the video formula after the columns');
+  const pbpReads = [];
+  const getRange = pbpSheet.getRange.bind(pbpSheet);
+  pbpSheet.getRange = (row, col, nRows = 1, nCols = 1) => { pbpReads.push({ row, col, nCols }); return getRange(row, col, nRows, nCols); };
   const d = dash(api, key);
   assert.equal(d.ok, true);
+  assert.ok(pbpReads.every((r) => r.row === 1 || r.col + r.nCols - 1 < videoCol), 'the video formula is never read, only its header');
   const objects = (t) => t.rows.map((r) => Object.fromEntries(t.cols.map((c, i) => [c, r[i]])));
   const pitches = objects(d.pitches);
   assert.deepEqual(pitches.map((p) => [p.game_id, p.batter, p.pitch_type, p.result]), [['g', 'A', 'FB', 'ball']]);
   assert.ok(!d.pitches.cols.includes('id') && !d.pitches.cols.includes('recorded_by'), 'only what the dashboard shows');
   assert.deepEqual(objects(d.pas).map((p) => [p.batter, p.result, p.session_type, p.batted_ball, p.fielder]),
     [['A', 'K', 'bp', '', ''], ['B', '1B', 'game', 'line', 'CF']], 'with how the ball was hit and who played it');
-  assert.deepEqual(d.pbp.cols, PBP_HEADERS, 'all PlayByPlay columns but video');
+  assert.deepEqual(d.pbp.cols, api.DASH_PBP_COLUMNS, 'only the PlayByPlay columns the dashboard uses');
   assert.equal(d.pbp.rows.length, 4);
+  assert.deepEqual(objects(d.pbp).map((e) => [e.event_seq, e.event_code, e.batter]),
+    objects({ cols: PBP_HEADERS, rows: pbpGame1() }).map((e) => [e.event_seq, e.event_code, e.batter]), 'by header name');
   assert.deepEqual(objects(d.videoTimes).map((v) => [v.game_id, v.event_seq, v.seconds]), [[G1, 2, 75]]);
   assert.deepEqual(d.videos, { [G1]: 'https://www.youtube.com/watch?v=abcDEF12345' });
+});
+
+test('the dashboard is sent every PlayByPlay column its numbers read', () => {
+  // A column left off DASH_PBP_COLUMNS would read as undefined in the page, silently.
+  const code = ['model.js', 'winprob.js'].map((f) => readFileSync(new URL(`../dashboard/${f}`, import.meta.url), 'utf8')).join('\n');
+  const read = new Set([...code.matchAll(/\be\.([a-z0-9_]+)/g)].map((m) => m[1]));
+  const { DASH_PBP_COLUMNS: sent } = load();
+  assert.deepEqual(PBP_HEADERS.filter((h) => read.has(h) && !sent.includes(h)), [], 'read by the page but not sent');
+  assert.deepEqual(sent.filter((h) => !read.has(h)), [], 'sent but never read');
+  assert.ok(sent.every((h) => PBP_HEADERS.includes(h)), 'all real PlayByPlay columns');
 });
 
 test("the dashboard page keeps every part of the script's answer", () => {
@@ -536,7 +556,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 17]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 18]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
