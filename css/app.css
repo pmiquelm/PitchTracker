@@ -147,6 +147,12 @@ label input { margin-top: 0.3rem; font-weight: 400; }
 .list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
 .list .row { width: 100%; justify-content: space-between; gap: 1rem; }
 .list .row span { color: var(--muted); font-size: 0.85rem; }
+.list li[hidden] { display: none; }
+.show-more { width: 100%; margin-top: 0.5rem; background: transparent; border-style: dashed; color: var(--muted); gap: 0.4rem; }
+.show-more .chev { display: inline-block; transition: transform 0.15s; }
+.show-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.dash-button { margin-top: 1.5rem; }
+.bar .icon.gear { font-size: 1.4rem; min-width: 44px; padding: 0 0.2rem; }
 .row-buttons { display: flex; gap: 0.6rem; margin-top: 1rem; flex-wrap: wrap; }
 .row-buttons > * { flex: 1; }
 .row-buttons label.button { margin: 0; } /* labels get a margin from the form styles */
