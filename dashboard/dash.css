@@ -107,6 +107,12 @@ h2 { font-size: 1.05rem; margin: 22px 0 8px; }
 .tools select { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .25); color: inherit; padding: 5px 8px; }
 .tools select option { color: var(--text); background: var(--surface); }
 button.icon { background: transparent; color: inherit; border-color: rgba(255, 255, 255, .3); padding: 5px 10px; }
+#refresh span { display: inline-block; line-height: 1; }
+#refresh.busy:disabled { opacity: 1; }
+#refresh.busy span { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #refresh.busy span { animation: pulse 1.6s ease-in-out infinite; } }
+@keyframes pulse { 50% { opacity: .35; } }
 button.icon.help { width: 30px; height: 30px; padding: 0; border-radius: 50%; font-weight: 700; line-height: 1; }
 button.icon.help.on { background: rgba(255, 255, 255, .9); color: var(--accent); border-color: transparent; }
 .help-link { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; margin-left: 4px; vertical-align: 2px;
