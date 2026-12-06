@@ -36,3 +36,35 @@ export function findByNumber(players, number) {
   const hits = (players || []).filter((p) => key(p.number) === k);
   return hits.length === 1 ? hits[0] : null; // two players sharing a number: don't guess
 }
+
+// Games already in the sheet's PlayByPlay (the `games` action), to track pitches for one of
+// them under the same game ID. Turns whatever the script sent into
+// [{ id, date, teams: [away, home] }], each team { name, pitcher, lineup: [9 names, '' = unknown] }.
+const MAX_GAMES = 60;
+const LINEUP = 9;
+const GAME_ID = /^\s*\d{4}-\d{2}-\d{2}/; // the app's game IDs start with the date (gameDate in game.js)
+export function normalizeSheetGames(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const g of raw.slice(0, MAX_GAMES)) {
+    const id = clean(g?.id, 80);
+    if (!GAME_ID.test(id) || out.some((o) => o.id === id)) continue;
+    const teams = [0, 1].map((t) => {
+      const team = Array.isArray(g.teams) ? g.teams[t] : null;
+      const lineup = Array.isArray(team?.lineup) ? team.lineup : [];
+      return {
+        name: clean(team?.name, 60),
+        pitcher: clean(team?.pitcher, 60),
+        lineup: Array.from({ length: LINEUP }, (_, i) => clean(lineup[i], 60)),
+      };
+    });
+    out.push({ id, date: clean(g.date, 10), teams });
+  }
+  return out;
+}
+
+// The roster that goes with a team name from the sheet (same name, ignoring case and spacing).
+export function rosterForTeam(rosters, name) {
+  const k = key(name).replace(/\s+/g, ' ');
+  return k ? (rosters || []).find((r) => key(r.name).replace(/\s+/g, ' ') === k) || null : null;
+}

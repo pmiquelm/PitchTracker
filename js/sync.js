@@ -3,7 +3,7 @@
 // retries never create duplicates.
 
 import * as db from './db.js';
-import { normalizeRosters } from './roster.js';
+import { normalizeRosters, normalizeSheetGames } from './roster.js';
 
 const BATCH_SIZE = 200;
 // Longer than the server's lock wait (Code.gs), so a busy sheet answers with a
@@ -14,6 +14,8 @@ const TIMEOUT_MS = 30000;
 export const SCRIPT_VERSION = 6;
 // Rosters need a newer script than uploads do. Uploads keep working with an older one.
 export const ROSTER_SCRIPT_VERSION = 4;
+// The list of games already in the sheet (to track pitches for one of them) needs this one.
+export const GAMES_SCRIPT_VERSION = 20;
 // So do dashboard links (the viewer key and the read-only dashboard action).
 export const DASHBOARD_SCRIPT_VERSION = 8;
 const OUTDATED = 'The sheet script is out of date: deploy the new Code.gs (merge to main, or paste it and Deploy → Manage deployments → Edit → New version)';
@@ -126,6 +128,23 @@ export async function fetchRosters() {
   }
   const data = { rosters: normalizeRosters(body.rosters), fetchedAt: Date.now() };
   await db.saveRosters(data);
+  return data;
+}
+
+// Downloads the games already in the sheet's PlayByPlay tab (teams, starting lineups and
+// pitchers) and keeps a copy on this phone. Resolves with them; throws a readable error.
+export async function fetchSheetGames() {
+  const { url, token } = await db.getSettings();
+  if (!url) throw new Error('Connect a sheet first');
+  let body;
+  try {
+    body = await post(url, { token, action: 'games' }, GAMES_SCRIPT_VERSION);
+  } catch (err) {
+    // A script from before this reads it as an empty upload.
+    throw new Error(err?.message === 'No rows' ? OUTDATED : describeError(err));
+  }
+  const data = { games: normalizeSheetGames(body.games), fetchedAt: Date.now() };
+  await db.saveSheetGames(data);
   return data;
 }
 

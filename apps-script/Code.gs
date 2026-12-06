@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 19;
+const VERSION = 20;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -226,6 +226,9 @@ function doPost(e) {
     }
     if (body.action === 'rosters') {
       return json({ ok: true, version: VERSION, rosters: readRosters(SpreadsheetApp.getActiveSpreadsheet()) });
+    }
+    if (body.action === 'games') {
+      return json({ ok: true, version: VERSION, games: readExistingGames_(SpreadsheetApp.getActiveSpreadsheet()) });
     }
     if (!Array.isArray(body.rows)) return json({ ok: false, error: 'No rows' });
     const pas = Array.isArray(body.pas) ? body.pas : [];
@@ -673,6 +676,54 @@ function readPbp_(ss) {
     desc: cellText(get(r, 'event_desc')),
     isPa: cellText(get(r, 'is_pa')) !== '0' && cellText(get(r, 'is_pa')).toUpperCase() !== 'FALSE',
   })).filter((e) => e.game && e.seq);
+}
+
+// The games already in PlayByPlay (from the scoresheet skill), newest first, so the app can
+// track pitches for one of them under the same game ID: its teams (away first), each team's
+// starting batting order (the first batter seen in every lineup spot) and starting pitcher.
+// No PlayByPlay tab (or one without the needed columns) is simply no games.
+const EXISTING_GAMES_MAX = 60;
+function readExistingGames_(ss) {
+  const sheet = ss.getSheetByName(PBP_SHEET_NAME);
+  let c;
+  try { c = pbpColumns_(sheet).col; } catch (err) { return []; }
+  const n = sheet.getLastRow() - 1;
+  if (n < 1) return [];
+  const width = Math.max.apply(null, Object.keys(c).map((k) => c[k])) + 1;
+  const get = (r, name) => (name in c ? r[c[name]] : '');
+  const rows = sheet.getRange(2, 1, n, width).getValues().map((r) => ({
+    game: cellText(get(r, 'game_id')),
+    seq: Number(cellText(get(r, 'event_seq'))) || 0,
+    date: get(r, 'date') instanceof Date ? Utilities.formatDate(get(r, 'date'), 'UTC', 'yyyy-MM-dd') : cellText(get(r, 'date')),
+    half: cellText(get(r, 'half')).toLowerCase(),
+    batting: cellText(get(r, 'batting_team')),
+    fielding: cellText(get(r, 'fielding_team')),
+    slot: Number(cellText(get(r, 'lineup_slot'))) || 0,
+    batter: cellText(get(r, 'batter')),
+    pitcher: cellText(get(r, 'pitcher')),
+  })).filter((e) => e.game);
+  rows.sort((a, b) => a.seq - b.seq);
+  const games = {};
+  const list = [];
+  rows.forEach((e) => {
+    let g = games[e.game];
+    if (!g) {
+      g = games[e.game] = { id: e.game, date: e.date, teams: [{ name: '', pitcher: '', lineup: [] }, { name: '', pitcher: '', lineup: [] }] };
+      list.push(g);
+    }
+    if (e.half !== 'top' && e.half !== 'bottom') return;
+    const bat = g.teams[e.half === 'top' ? 0 : 1];
+    const field = g.teams[e.half === 'top' ? 1 : 0];
+    if (!bat.name && e.batting) bat.name = e.batting;
+    if (!field.name && e.fielding) field.name = e.fielding;
+    if (!field.pitcher && e.pitcher) field.pitcher = e.pitcher;
+    if (e.slot >= 1 && e.slot <= 9 && e.batter && !bat.lineup[e.slot - 1]) bat.lineup[e.slot - 1] = e.batter;
+  });
+  list.forEach((g) => g.teams.forEach((t) => {
+    for (let i = 0; i < 9; i++) if (!t.lineup[i]) t.lineup[i] = '';
+  }));
+  list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
+  return list.slice(0, EXISTING_GAMES_MAX);
 }
 
 // key → { row, check, seconds }

@@ -41,6 +41,9 @@ Script attached to the sheet receives the pitches and answers the dashboard.
 - **Undo** reverses the last action of any kind. An undone pitch or result stays in the sheet with `deleted = TRUE`.
 - **Rosters:** on **New game** the app downloads the sheet's Rosters tab (and keeps a copy for no signal). Tap players
   into the batting order and pick the starting pitcher, so names are spelled exactly as in the sheet.
+- **A game already in the sheet:** **New game** also lists the games in the sheet's **PlayByPlay** tab (transcribed
+  from scoresheets). Picking one fills in its game ID, both teams, their starting lineups and pitchers (numbers from a
+  roster named like the team), so the pitches you track join that game on the dashboard.
 - **Live BP** (**＋ Live BP** on the home screen): your own pitchers against your own hitters. No batting order, innings
   or outs: after every at-bat, **Who's up?** offers the roster. **End AB**, **Batter** and **Pitcher** handle the rest.
   Rows go to the same tabs with `session_type` = `bp`.

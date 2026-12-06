@@ -115,3 +115,9 @@ export async function getRosters() {
   return (await run('kv', 'readonly', (s) => s.get('rosters'))) || { rosters: [], fetchedAt: null };
 }
 export const saveRosters = (data) => run('kv', 'readwrite', (s) => s.put(data, 'rosters'));
+
+// ---- games already in the sheet (a copy of what the `games` action sent) ----
+export async function getSheetGames() {
+  return (await run('kv', 'readonly', (s) => s.get('sheetGames'))) || { games: [], fetchedAt: null };
+}
+export const saveSheetGames = (data) => run('kv', 'readwrite', (s) => s.put(data, 'sheetGames'));

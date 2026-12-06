@@ -19,7 +19,7 @@ const OUT = process.argv[2];
     if (!serverUp) return route.abort('internetdisconnected');
     const req = route.request();
     // A script from before rosters answers the roster request like an empty upload
-    if (req.method() === 'POST' && JSON.parse(req.postData()).action === 'rosters') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
+    if (req.method() === 'POST' && ['rosters', 'games'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
     if (req.method() === 'POST') { const b = JSON.parse(req.postData()); assert.equal(b.token, 'secret-token-1'); received.push(...b.rows); receivedPas.push(...b.pas); }
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
@@ -192,7 +192,7 @@ const OUT = process.argv[2];
   await phone2.route('https://script.google.com/**', async route => {
     const req = route.request();
     // A script from before rosters answers the roster request like an empty upload
-    if (req.method() === 'POST' && JSON.parse(req.postData()).action === 'rosters') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
+    if (req.method() === 'POST' && ['rosters', 'games'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
     if (req.method() === 'POST') { const b = JSON.parse(req.postData()); assert.equal(b.token, 'secret-token-1'); received.push(...b.rows.map(r => ({ ...r, phone: 2 }))); }
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
@@ -287,6 +287,10 @@ const OUT = process.argv[2];
   await coach.route('https://script.google.com/**', async route => {
     const b = route.request().method() === 'POST' ? JSON.parse(route.request().postData()) : {};
     if (b.action === 'rosters') { rosterCalls++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 4, rosters: [{ name: 'Eagles', players: rosterPlayers }, { name: 'Hawks', players: [{ number: '9', name: 'Zed' }] }] }) }); }
+    if (b.action === 'games') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 20, games: [
+      { id: '2026-11-20-HAWKS @ EAGLES', date: '2026-11-20', teams: [
+        { name: 'Hawks', pitcher: 'Zed', lineup: ['Zed', 'Yan', '', '', '', '', '', '', ''] },
+        { name: 'Eagles', pitcher: 'player n', lineup: ['Player B', 'Player A', 'Somebody New', '', '', '', '', '', ''] }] }] }) });
     if (b.rows) coachRows.push(...b.rows);
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
@@ -409,6 +413,23 @@ const OUT = process.argv[2];
   await c.click('[data-act=log]'); assert.match(await c.textContent('dialog'), /P: Player N/); await c.click('dialog [data-act=close]');
   await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
   await c.waitForSelector('.tag:has-text("Live BP")');
+  // A game already in the sheet (from its scoresheet): picking it fills the ID, teams, lineups and pitchers
+  await c.getByText('New game').click();
+  await c.waitForSelector('select[name=sheet_game]:not([disabled])');
+  assert.match(await c.textContent('#existing-game'), /1 game in the sheet/);
+  await c.selectOption('select[name=sheet_game]', '0');
+  assert.equal(await c.inputValue('input[name=gameId]'), '2026-11-20-HAWKS @ EAGLES');
+  assert.deepEqual([await c.inputValue('input[name=t0_team]'), await c.inputValue('input[name=t1_team]')], ['Hawks', 'Eagles']);
+  assert.deepEqual([await c.inputValue('input[name=t0_name0]'), await c.inputValue('input[name=t0_num0]')], ['Zed', '9'], 'numbers from the roster named like the team');
+  assert.deepEqual(await Promise.all([0, 1, 2, 3].map(i => c.inputValue(`input[name=t1_name${i}]`))), ['Player B', 'Player A', 'Somebody New', '']);
+  assert.deepEqual([await c.inputValue('input[name=t1_num1]'), await c.inputValue('input[name=t1_num2]')], ['1', '']);
+  assert.equal(await c.inputValue('input[name=t1_pitcher]'), 'Player N', 'roster spelling');
+  assert.equal(await c.inputValue('select[name=t1_roster]'), '0', 'Eagles roster chosen');
+  await c.screenshot({ path: OUT + '/16b-sheet-game.png', fullPage: true });
+  await c.getByText('Start game').click();
+  await waitFor(c, /Player N \(0\)/);
+  await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
+  await c.waitForSelector('text=2026-11-20-HAWKS @ EAGLES');
   await coach.close();
   // ---- Live score: a live game shows runs and bases, and sends its state for the camera after every tap
   const liveCtx = await browser.newContext({ ...devices['iPhone 14'] });
