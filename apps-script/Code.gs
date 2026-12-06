@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 20;
+const VERSION = 21;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -210,6 +210,8 @@ function doPost(e) {
   // sheet, so it's fast and never waits for (or holds up) an upload.
   if (body && body.action === 'live') return liveWrite_(body);
   if (body && body.action === 'liveState') return liveRead_(body);
+  // The camera (BaseballCam) writes pitch speeds and its stream's video link, with its own key.
+  if (body && body.action === 'camera') return cameraWrite_(body);
   // Claude's scoresheet skill writes a checked game here, with its own key (see below).
   if (body && body.action === 'scoresheet') return scoresheetWrite_(body);
   const lock = LockService.getScriptLock();
@@ -223,6 +225,9 @@ function doPost(e) {
     if (!token || body.token !== token) return json({ ok: false, error: 'Wrong token' });
     if (body.action === 'viewerKey') {
       return json({ ok: true, version: VERSION, key: viewerKey_(body.renew === true) });
+    }
+    if (body.action === 'cameraKey') {
+      return json({ ok: true, version: VERSION, key: cameraKey_(body.renew === true) });
     }
     if (body.action === 'rosters') {
       return json({ ok: true, version: VERSION, rosters: readRosters(SpreadsheetApp.getActiveSpreadsheet()) });
@@ -320,7 +325,9 @@ function json(obj) {
 const VIEW_KEY_PROPERTY = 'VIEW_KEY';
 const DASH_PITCH_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
   'pitch_number', 'pitch_in_pa', 'batter', 'pitcher', 'balls_before', 'strikes_before', 'pitch_type',
-  'zone', 'action', 'result', 'pa_end', 'session_type', 'recorded_at'];
+  'zone', 'action', 'result', 'pa_end', 'session_type', 'recorded_at', 'pitcher_pitch_count', 'speed_mph'];
+// speed_mph isn't a Pitches column: it comes from the PitchSpeeds tab, joined by the pitch's id.
+const DASH_JOINED_COLUMNS = ['speed_mph'];
 const DASH_PA_COLUMNS = ['game_id', 'inning', 'half', 'batting_team', 'pitching_team', 'pa_number',
   'batter', 'pitcher', 'pitches', 'result', 'result_label', 'category', 'batted_ball', 'fielder', 'session_type', 'recorded_at'];
 const DASH_VIDEO_TIME_COLUMNS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds'];
@@ -401,6 +408,7 @@ function readDashboard_(reader, ms) {
     { key: 'videoTimes', name: VIDEO_TIMES_SHEET_NAME, wanted: DASH_VIDEO_TIME_COLUMNS },
     { key: 'videos', name: VIDEO_LINKS_SHEET_NAME },
     { key: 'scoresheets', name: SCORESHEETS_SHEET_NAME },
+    { key: 'speeds', name: SPEEDS_SHEET_NAME },
   ];
   const headers = timed('headers', () => reader.headers(tabs.map((t) => t.name)));
   tabs.forEach((t, k) => {
@@ -412,6 +420,12 @@ function readDashboard_(reader, ms) {
       t.use = 'game_id' in t.col && 'youtube_link' in t.col ? Object.keys(t.col).map((c) => t.col[c]) : [];
       return;
     }
+    if (t.key === 'speeds') {
+      t.id = header.indexOf('pitch_id');
+      t.mph = header.indexOf('speed_mph');
+      t.use = t.id >= 0 && t.mph >= 0 ? [t.id, t.mph] : [];
+      return;
+    }
     t.game = header.indexOf('game_id');
     if (t.key === 'scoresheets') {
       t.url = header.indexOf('scoresheet_url');
@@ -419,23 +433,38 @@ function readDashboard_(reader, ms) {
       return;
     }
     t.deleted = t.dropDeleted ? header.indexOf('deleted') : -1;
-    t.at = t.wanted.map((h) => header.indexOf(h));
-    t.use = t.game < 0 ? [] : t.at.concat([t.game, t.deleted]).filter((i) => i >= 0);
+    t.at = t.wanted.map((h) => (DASH_JOINED_COLUMNS.indexOf(h) >= 0 ? -1 : header.indexOf(h)));
+    t.id = t.key === 'pitches' ? header.indexOf('id') : -1;
+    t.use = t.game < 0 ? [] : t.at.concat([t.game, t.deleted, t.id]).filter((i) => i >= 0);
   });
   // Each tab's block: from its first column needed to its last, from row 2 down.
   const wanted = tabs.filter((t) => t.use.length);
   wanted.forEach((t) => { t.first = Math.min.apply(null, t.use); t.last = Math.max.apply(null, t.use); });
   const blocks = timed('rows', () => reader.rows(wanted.map((t) => ({ name: t.name, first: t.first, last: t.last }))));
   wanted.forEach((t, k) => { t.values = blocks[k] || []; });
+  // Pitch id → speed (mph), from the PitchSpeeds tab.
+  const sp = tabs[6];
+  const speeds = {};
+  (sp.values || []).forEach((row) => {
+    const id = cellText(row[sp.id - sp.first]);
+    const mph = Number(row[sp.mph - sp.first]);
+    if (id && cellText(row[sp.mph - sp.first]) !== '' && mph >= MIN_PITCH_MPH && mph <= MAX_PITCH_MPH) speeds[id] = mph;
+  });
   const out = {};
   const tz = reader.timeZone;
   tabs.slice(0, 4).forEach((t) => {
     const rows = [];
+    const speedAt = t.wanted.indexOf('speed_mph');
     (t.values || []).forEach((row) => {
       const cell = (i) => row[i - t.first];
       if (!cellText(cell(t.game))) return;
       if (t.deleted >= 0 && (cell(t.deleted) === true || cellText(cell(t.deleted)).toUpperCase() === 'TRUE')) return;
-      rows.push(t.at.map((i, j) => (i < 0 ? '' : t.wanted[j] === 'recorded_at' ? reader.seconds(cell(i)) : dashValue_(cell(i), tz))));
+      const r = t.at.map((i, j) => (i < 0 ? '' : t.wanted[j] === 'recorded_at' ? reader.seconds(cell(i)) : dashValue_(cell(i), tz)));
+      if (speedAt >= 0 && t.id >= 0) {
+        const mph = speeds[cellText(cell(t.id))];
+        if (mph !== undefined) r[speedAt] = mph;
+      }
+      rows.push(r);
     });
     out[t.key] = { cols: t.wanted, rows: rows };
   });
@@ -551,8 +580,8 @@ const PBP_SHEET_NAME = 'PlayByPlay';
 const VIDEO_TIMES_SHEET_NAME = 'VideoTimes';
 const VIDEO_TIMES_HEADERS = ['game_id', 'event_seq', 'event_code', 'batter', 'seconds', 'link', 'label', 'updated_at'];
 const VIDEO_LINKS_SHEET_NAME = 'Videos';
-// started_at: the moment second 0 of the video shows, written by the camera's stream (see "Linking
-// a streamed game's video" below). adjust_seconds is typed by hand: it moves every time worked out
+// started_at: the moment second 0 of the video shows, written by the camera (see "The camera
+// (BaseballCam)" below). adjust_seconds is typed by hand: it moves every time worked out
 // from started_at (positive: later in the video).
 const VIDEO_LINKS_HEADERS = ['game_id', 'youtube_link', 'started_at', 'adjust_seconds'];
 const MAX_ADJUST_SECONDS = 3600;
@@ -1350,77 +1379,162 @@ function liveWrite_(body) {
   // Always later than the state it replaces: the camera waits for receivedAt to go up.
   state.receivedAt = Math.max(Date.now(), (old && Number(old.receivedAt) + 1) || 0);
   cache.put(LIVE_CACHE_KEY, JSON.stringify(state), LIVE_TTL_SECONDS);
-  const res = { ok: true, version: VERSION };
-  const linked = linkStreamVideo_(cache, state);
-  if (linked) res.video = linked;
-  return json(res);
+  return json({ ok: true, version: VERSION });
 }
 
+// Read with the viewer key (a dashboard link) or the camera key (a camera link).
 function liveRead_(body) {
   const key = PropertiesService.getScriptProperties().getProperty(VIEW_KEY_PROPERTY);
-  if (!key || typeof body.key !== 'string' || body.key !== key) {
-    return json({ ok: false, code: 'bad_key', error: 'This dashboard link has been replaced. Ask for the new one' });
+  if (!isCameraKey_(body.key) && (!key || typeof body.key !== 'string' || body.key !== key)) {
+    return json({ ok: false, code: 'bad_key', error: 'This link has been replaced. Ask for the new one' });
   }
   const cache = CacheService.getScriptCache();
   const since = Number(body.since) || 0;
   const rounds = Math.round(Math.min(Math.max(Number(body.wait) || 0, 0), LIVE_MAX_WAIT_SECONDS) * 1000 / LIVE_CHECK_MS);
   let live = parseJson_(cache.get(LIVE_CACHE_KEY));
-  const video = noteStreamVideo_(cache, live, body.video);
   for (let i = 0; i < rounds && !(live && Number(live.receivedAt) > since); i++) {
     Utilities.sleep(LIVE_CHECK_MS);
     live = parseJson_(cache.get(LIVE_CACHE_KEY));
   }
-  const res = { ok: true, version: VERSION, now: Date.now(), live: live };
-  if (video) res.videoLinked = cache.get(LIVE_VIDEO_DONE_KEY) === videoKey_(video);
-  return json(res);
+  return json({ ok: true, version: VERSION, now: Date.now(), live: live });
 }
 
-// ---- Linking a streamed game's video ----
-// The camera (BaseballCam) knows which YouTube video it streams to, and when that video's second 0
-// was filmed; from the live score it also knows the game. While streaming it adds them to every
-// liveState request: video: {id, startedAt (ms), gameId}. It has only the viewer key, which can't
-// write, so the script just keeps that in its cache, and only for the game that's live right now.
-// The next live update from the scorer's phone (which carries the upload token) writes it into
-// the Videos tab: so only a scorer's request ever writes, as with every other row. A game that
-// already has a different video keeps it (a link typed in the video tool wins, and a game that
-// moved to a second video keeps its first). The dashboard works out each play's time in the
-// video from started_at and the time of its pitches (dashboard/model.js).
+// ---- The camera (BaseballCam) ----
+// The camera phone writes with its own key, CAMERA_KEY: {action: 'camera', key, speeds, video}.
+// It can only write pitch speeds (the PitchSpeeds tab) and its stream's video link (the Videos tab),
+// never the app's tabs, and the same key reads the live score (liveState). The app makes and
+// replaces it with the token (Settings → Camera link); replacing it stops the old one.
+//
+//   speeds: [{pitchId, gameId, mph, measuredAt (ms)}]: the radar reading the camera matched to a
+//     pitch of the live score. One row per pitch, by pitch_id (the Pitches row's id), so the camera
+//     can safely send a speed again. Pitch rows may arrive later than their speed (the scorer
+//     uploads when it can): the dashboard joins them by id.
+//   video: {id, startedAt (ms), gameId}: the YouTube video the camera streams the game to, and when
+//     its second 0 was filmed. A game that already has a different video keeps it (a link typed in
+//     the video tool wins, and a game that moved to a second video keeps its first). The dashboard
+//     works out each play's time in the video from started_at and its pitches' times.
+//
+// Anything that doesn't pass the checks is skipped (and counted), so one bad item can't hold up the
+// camera's outbox; everything is checked before anything is written.
 
-const LIVE_VIDEO_KEY = 'liveVideo';
-const LIVE_VIDEO_DONE_KEY = 'liveVideoDone';
+const CAMERA_KEY_PROPERTY = 'CAMERA_KEY';
+const SPEEDS_SHEET_NAME = 'PitchSpeeds';
+const SPEEDS_HEADERS = ['pitch_id', 'game_id', 'speed_mph', 'measured_at', 'source', 'updated_at'];
+const SPEEDS_TEXT_COLUMNS = ['pitch_id', 'game_id', 'source'];
+const CAMERA_MAX_SPEEDS = 500;
+const MIN_PITCH_MPH = 10;
+const MAX_PITCH_MPH = 125;
+const MAX_CAMERA_AGE_MS = 400 * 86400000;
 
-const videoKey_ = (v) => v.gameId + '|' + v.id + '|' + v.startedAt;
+function cameraKey_(renew) {
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty(CAMERA_KEY_PROPERTY);
+  if (!key || renew) {
+    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty(CAMERA_KEY_PROPERTY, key);
+  }
+  return key;
+}
 
-// Checks the camera's report and keeps it for the scorer's next update. Returns it, or null.
-function noteStreamVideo_(cache, live, video) {
-  if (!video || typeof video !== 'object' || !live || live.off) return null;
-  const id = typeof video.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(video.id) ? video.id : '';
-  const startedAt = Math.round(Number(video.startedAt));
-  const gameId = typeof video.gameId === 'string' ? video.gameId : '';
+function isCameraKey_(key) {
+  const k = PropertiesService.getScriptProperties().getProperty(CAMERA_KEY_PROPERTY);
+  return !!k && typeof key === 'string' && key === k;
+}
+
+// A game ID as the app makes them: text, no control characters, nothing a cell would read as a
+// formula, at most 200 characters.
+const isGameId_ = (g) => typeof g === 'string' && g.length <= 200 && /^[^=+\-@\s]/.test(g) && !/[\u0000-\u001f]/.test(g);
+const isPitchId_ = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+// A moment (ms since 1970) from the last 400 days, or up to 10 minutes ahead (clocks differ).
+const isRecentMs_ = (ms, now) => typeof ms === 'number' && Number.isFinite(ms) && ms > now - MAX_CAMERA_AGE_MS && ms < now + 600000;
+
+function cameraSpeed_(s, now) {
+  if (!s || typeof s !== 'object') return null;
+  const mph = s.mph;
+  if (!isPitchId_(s.pitchId) || !isGameId_(s.gameId) || typeof mph !== 'number' || !(mph >= MIN_PITCH_MPH && mph <= MAX_PITCH_MPH)) return null;
+  if (!isRecentMs_(s.measuredAt, now)) return null;
+  return { pitchId: s.pitchId, gameId: s.gameId, mph: Math.round(mph * 10) / 10, measuredAt: Math.round(s.measuredAt) };
+}
+
+function cameraVideo_(v, now) {
+  if (!v || typeof v !== 'object') return null;
+  if (typeof v.id !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(v.id) || !isGameId_(v.gameId) || !isRecentMs_(v.startedAt, now)) return null;
+  return { gameId: v.gameId, id: v.id, startedAt: Math.round(v.startedAt) };
+}
+
+function cameraWrite_(body) {
+  if (!isCameraKey_(body.key)) {
+    return json({ ok: false, code: 'bad_key', error: 'This camera link has been replaced. Copy the new one from the app (Settings → Camera link)' });
+  }
   const now = Date.now();
-  if (!id || !gameId || gameId !== live.gameId || !(startedAt > now - 2 * 86400000 && startedAt < now + 600000)) return null;
-  const v = { gameId: gameId, id: id, startedAt: startedAt };
-  if (cache.get(LIVE_VIDEO_KEY) !== JSON.stringify(v)) cache.put(LIVE_VIDEO_KEY, JSON.stringify(v), LIVE_TTL_SECONDS);
-  return v;
-}
-
-// Called with the scorer's live state (token checked): writes the camera's video for this game
-// into the Videos tab, once. Returns 'linked' or 'kept' (the game already had another video) when
-// it wrote or looked, '' otherwise. Never fails the live update.
-function linkStreamVideo_(cache, state) {
-  const v = parseJson_(cache.get(LIVE_VIDEO_KEY));
-  if (!v || !state.gameId || v.gameId !== state.gameId || cache.get(LIVE_VIDEO_DONE_KEY) === videoKey_(v)) return '';
+  const sent = Array.isArray(body.speeds) ? body.speeds : [];
+  if (sent.length > CAMERA_MAX_SPEEDS) return json({ ok: false, error: 'Too many speeds in one request (at most ' + CAMERA_MAX_SPEEDS + ')' });
+  const speeds = sent.map((s) => cameraSpeed_(s, now)).filter((s) => s);
+  const video = body.video ? cameraVideo_(body.video, now) : null;
+  const skipped = sent.length - speeds.length + (body.video && !video ? 1 : 0);
+  const res = { ok: true, version: VERSION, speeds: 0, skipped: skipped };
+  if (!speeds.length && !video) return json(res);
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) return ''; // an upload is running: the next live update tries again
+  if (!lock.tryLock(15000)) return json({ ok: false, error: 'Sheet busy (an upload is running). Try again' });
   try {
-    const result = writeStreamVideo_(SpreadsheetApp.getActiveSpreadsheet(), v);
-    cache.put(LIVE_VIDEO_DONE_KEY, videoKey_(v), LIVE_TTL_SECONDS);
-    return result;
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (speeds.length) res.speeds = writeSpeeds_(ss, speeds, 'camera');
+    if (video) res.video = writeStreamVideo_(ss, video);
+    return json(res);
   } catch (err) {
-    return '';
+    return json({ ok: false, error: String(err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+// The PitchSpeeds tab's columns by header name, made (with the text columns as text) if it isn't there.
+function speedsTab_(ss) {
+  let sheet = ss.getSheetByName(SPEEDS_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SPEEDS_SHEET_NAME);
+    SPEEDS_TEXT_COLUMNS.forEach((h) => sheet.getRange(1, SPEEDS_HEADERS.indexOf(h) + 1, sheet.getMaxRows(), 1).setNumberFormat('@'));
+    sheet.getRange(1, 1, 1, SPEEDS_HEADERS.length).setValues([SPEEDS_HEADERS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  const header = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(cellText);
+  const missing = SPEEDS_HEADERS.filter((h) => header.indexOf(h) < 0);
+  if (missing.length) throw new Error(SPEEDS_SHEET_NAME + ' has no ' + missing.join(', ') + ' column');
+  const col = {};
+  SPEEDS_HEADERS.forEach((h) => { col[h] = header.indexOf(h); });
+  return { sheet: sheet, col: col, width: header.length };
+}
+
+// One row per pitch: a speed sent again replaces the row it already has (only that row is
+// written); new ones go after the last row. Returns how many were written.
+function writeSpeeds_(ss, speeds, source) {
+  const t = speedsTab_(ss);
+  const last = t.sheet.getLastRow();
+  const ids = last > 1 ? t.sheet.getRange(2, t.col.pitch_id + 1, last - 1, 1).getValues().map((r) => cellText(r[0])) : [];
+  const now = new Date();
+  const fresh = new Map(); // pitch id → row values, for pitches the tab doesn't have yet
+  speeds.forEach((s) => {
+    const row = Array(t.width).fill('');
+    row[t.col.pitch_id] = s.pitchId;
+    row[t.col.game_id] = s.gameId;
+    row[t.col.speed_mph] = s.mph;
+    row[t.col.measured_at] = s.measuredAt ? new Date(s.measuredAt) : '';
+    row[t.col.source] = source;
+    row[t.col.updated_at] = now;
+    const i = ids.lastIndexOf(s.pitchId);
+    if (i < 0) { fresh.set(s.pitchId, row); return; }
+    // Columns of its own (a note typed by hand) are kept.
+    const old = t.sheet.getRange(i + 2, 1, 1, t.width).getValues()[0];
+    SPEEDS_HEADERS.forEach((h) => { old[t.col[h]] = row[t.col[h]]; });
+    t.sheet.getRange(i + 2, 1, 1, t.width).setValues([old]);
+  });
+  const rows = [...fresh.values()];
+  if (rows.length) {
+    const first = Math.max(last, 1) + 1;
+    if (t.sheet.getMaxRows() < first + rows.length - 1) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), first + rows.length - 1 - t.sheet.getMaxRows());
+    t.sheet.getRange(first, 1, rows.length, t.width).setValues(rows);
+  }
+  return speeds.length;
 }
 
 // The game's row: added if it has none; with the same video, started_at is filled in or moved

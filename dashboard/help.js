@@ -4,7 +4,7 @@
 // a worked example. Keep it in step with the code it describes (model.js, winprob.js, adjust.js,
 // leaders.js); the few numbers that can drift are passed in. { table: { head, rows } } is a small
 // table of text, and { model: 're' | 'rates' } the run model's full tables, drawn by dash.js.
-import { AUTO_VIDEO_LEAD_SECONDS } from './model.js';
+import { AUTO_VIDEO_LEAD_SECONDS, SPEED_BAND } from './model.js';
 
 // Worked examples from the fitted run model (winprob.js model(): we, re, swing) and the average
 // swing of a plate appearance (leverage 1). Every number on the page is this league's. Situations
@@ -251,6 +251,23 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       ],
     },
     {
+      id: 'help-speed',
+      title: 'Pitch speed',
+      blocks: [
+        { p: 'Speeds come from the radar gun on the camera phone (BaseballCam). The camera ties each reading to the pitch the scorer records next, and writes it to the sheet\'s PitchSpeeds tab with that pitch. A pitch with no speed (no radar, the radar missed it, or the scorer\'s tap didn\'t reach the camera) is simply left out: every number here is over the timed pitches only, and the section says how many of all the pitches those are. Speeds are in mph, as the radar measured them.' },
+        { p: 'The camera only keeps a reading as a pitch when it looks like one. A second reading a few seconds after the first (the ball off the bat, the catcher\'s throw back), a speed no pitch has, or one far faster than this pitcher has thrown is not taken for the pitch.' },
+        { dl: [
+          ['Average, Top', 'The average and the fastest of the timed pitches. "Lowest" is the slowest.'],
+          ['Fastball, Curveball', 'The same for each pitch type, as the scorer called it.'],
+          ['FB − CB', 'How much slower the curveball is than the fastball, on average. A bigger gap is harder for a hitter to time.'],
+          ['By pitcher', 'On the whole team\'s page: each pitcher with a timed pitch, fastest on average first.'],
+          ['As the outing goes on', 'By the pitcher\'s pitch count in that game (pitches 1–15, 16–30 and so on), with the difference from the first 15. A drop late in an outing can mean a tired arm.'],
+          ['By speed', `Pitches in ${SPEED_BAND} mph bands, fastest first, with how batters handled them: strike, swing, whiff and CSW rates as in "Hitting and pitching rates", and how many were put in play. For a hitter it is the pitches they saw.`],
+          ['Game by game', 'Each game or live BP session with a timed pitch, newest first.'],
+        ] },
+      ],
+    },
+    {
       id: 'help-leaders',
       title: 'Leaderboards',
       blocks: [
@@ -267,7 +284,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       title: 'Video',
       blocks: [
         { p: 'Where a game has a video and its plays have times, ▶ plays the moment. "Follow the video" highlights the play being shown as the video runs. Tap a point on the win probability chart to jump the video there.' },
-        { p: `A game or live BP session streamed with BaseballCam while its live score was on links its video by itself, with the moment the video starts. A play nobody has stamped by hand then starts ${AUTO_VIDEO_LEAD_SECONDS} seconds before the scorer recorded its first pitch (or, with no pitch, its result). Those times are only as close as the scorer's taps, usually within a few seconds; a stamp from the sheet's Video timestamps window always wins. Plays between pitches (a steal, a pickoff) get no worked-out time. When a game's scoresheet is added, its plate appearances are paired with the app's in order within each half-inning; where the app has a different number of them, the pairs stop getting times from the first one whose batter's name doesn't match, rather than showing another batter's moment. If every time in a game is early or late by the same amount, the sheet's Videos tab has an adjust_seconds column for that game (positive: later in the video).` },
+        { p: `A game or live BP session streamed with BaseballCam, with the camera code from the app and the live score on, links its video by itself, with the moment the video starts. A play nobody has stamped by hand then starts ${AUTO_VIDEO_LEAD_SECONDS} seconds before the scorer recorded its first pitch (or, with no pitch, its result). Those times are only as close as the scorer's taps, usually within a few seconds; a stamp from the sheet's Video timestamps window always wins. Plays between pitches (a steal, a pickoff) get no worked-out time. When a game's scoresheet is added, its plate appearances are paired with the app's in order within each half-inning; where the app has a different number of them, the pairs stop getting times from the first one whose batter's name doesn't match, rather than showing another batter's moment. If every time in a game is early or late by the same amount, the sheet's Videos tab has an adjust_seconds column for that game (positive: later in the video).` },
       ],
     },
   ];

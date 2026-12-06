@@ -84,7 +84,7 @@ test('the live state has everything the graphic draws', () => {
   const s = replay(game, [...walk(), p('FB', 'OUT', 'TAKE'), p('FB', 'IN', 'SWING'), ev('score', { team: 1, delta: 2 })]);
   const live = buildLiveState(game, s, 1234);
   assert.deepEqual(live, {
-    v: 1, gameKey: 'g', gameId: '2026-11-30-LIVE', changedAt: 1234,
+    v: 1, gameKey: 'g', gameId: '2026-11-30-LIVE', changedAt: 1234, pitchId: '',
     away: { name: 'Tigers', short: 'TIG', runs: 0 },
     home: { name: 'Home', short: 'HOME', runs: 2 },
     inning: 1, half: 'top', outs: 0, balls: 1, strikes: 1,
@@ -93,6 +93,8 @@ test('the live state has everything the graphic draws', () => {
     batter: { name: 'A2', number: '2', line: '' },
   });
   assert.equal(JSON.stringify(live).length < 2000, true);
+  // The pitch the last tap recorded, by its Pitches row id: the camera sends its radar speed with it
+  assert.equal(buildLiveState(game, s, 1234, 'abc-123').pitchId, 'abc-123');
 });
 
 test('live BP: the count, the pitcher and the batter with their line in this session', () => {
@@ -101,8 +103,8 @@ test('live BP: the count, the pitcher and the batter with their line in this ses
   // Kim strikes out, Ruiz walks, Kim singles, then Kim is up again with a ball
   const s = replay(bpGame, [up('Kim', '12'), ...k(), up('Ruiz'), ...walk(), up('Kim', '12'), ...bip('hit', '1B'),
     up('Kim', '12'), p('FB', 'OUT', 'TAKE')]);
-  assert.deepEqual(buildLiveState(bpGame, s, 99), {
-    v: 1, mode: 'bp', gameKey: 'bp', gameId: '2026-12-05-BP', changedAt: 99,
+  assert.deepEqual(buildLiveState(bpGame, s, 99, 'ev-9'), {
+    v: 1, mode: 'bp', gameKey: 'bp', gameId: '2026-12-05-BP', changedAt: 99, pitchId: 'ev-9',
     team: { name: 'Berlin Skylarks', short: 'SKY' },
     balls: 1, strikes: 0, inPlay: false,
     pitcher: { name: 'Ace', pitches: 9 },

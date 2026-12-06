@@ -18,6 +18,8 @@ export const ROSTER_SCRIPT_VERSION = 4;
 export const GAMES_SCRIPT_VERSION = 20;
 // So do dashboard links (the viewer key and the read-only dashboard action).
 export const DASHBOARD_SCRIPT_VERSION = 8;
+// The first script with the camera key (pitch speeds and the stream's video, from BaseballCam).
+export const CAMERA_SCRIPT_VERSION = 21;
 const OUTDATED = 'The sheet script is out of date: deploy the new Code.gs (merge to main, or paste it and Deploy → Manage deployments → Edit → New version)';
 
 let status = { pending: 0, syncing: false, configured: false, error: null, lastSync: null };
@@ -164,6 +166,19 @@ export async function fetchViewerKey({ renew = false } = {}) {
   if (!url) throw new Error('Connect a sheet first');
   try {
     const body = await post(url, { token, action: 'viewerKey', renew }, DASHBOARD_SCRIPT_VERSION);
+    return { url, key: body.key };
+  } catch (err) {
+    // A script from before dashboards reads this as an empty upload.
+    throw new Error(err?.message === 'No rows' ? OUTDATED : describeError(err));
+  }
+}
+
+// The camera key for BaseballCam (made the first time; `renew` replaces it). Needs the token.
+export async function fetchCameraKey({ renew = false } = {}) {
+  const { url, token } = await db.getSettings();
+  if (!url) throw new Error('Connect a sheet first');
+  try {
+    const body = await post(url, { token, action: 'cameraKey', renew }, CAMERA_SCRIPT_VERSION);
     return { url, key: body.key };
   } catch (err) {
     // A script from before dashboards reads this as an empty upload.

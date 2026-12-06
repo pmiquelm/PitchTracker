@@ -67,8 +67,8 @@ out for it:
 After every tap the whole situation goes to the sheet script: score, inning, outs, count, runners, the pitcher and
 their pitch count, the batter and what they've done so far (`0-1, Strikeout`, then `1-2, K, 1B`), and each team's
 short name (the first three letters of the last word: *Berlin Skylarks* → SKY). The script keeps it in its cache,
-not in the sheet. The camera phone running BaseballCam (Settings › Live score there, with the **team dashboard
-link**) keeps a request open to the script, which answers as soon as a newer state arrives, and draws it on the
+not in the sheet. The camera phone running BaseballCam (Settings › Live score there, with the **camera code** from
+**Settings → Camera (BaseballCam)** in the app) keeps a request open to the script, which answers as soon as a newer state arrives, and draws it on the
 stream, usually 1–3 s after the tap.
 
 It's separate from the pitch upload: pitches are saved and uploaded exactly as before, and if a live message fails,
@@ -79,12 +79,16 @@ kept on the phone with the game, not written to the sheet. The whole design is i
 [6.7](docs/HOW-IT-WORKS.md#67-sending-the-live-score), [12.4](docs/HOW-IT-WORKS.md#124-the-live-game-layout) and
 section 7.
 
+**Pitch speeds go to the sheet by themselves.** With a radar gun connected, BaseballCam ties each radar reading to
+the pitch the scorer records next (the live score carries that pitch's id) and writes the speed to the **PitchSpeeds**
+tab with its camera code. It keeps them on the phone until the script confirms, so a dropped connection only delays
+them. The dashboard shows them on the Pitchers and Hitters tabs (*Pitch speed*, *Speed faced*).
+
 **The game's video goes on the dashboard by itself.** While BaseballCam streams to a YouTube video (signed in with
-Google there), it tells the sheet script which video it is and when it started. The scorer's next live update writes
-that into the **Videos** tab, so the dashboard shows the game with its video, and every at-bat gets a ▶ worked out from
+Google there), it writes which video it is and when it started into the **Videos** tab, with the same camera code, so the dashboard shows the game with its video, and every at-bat gets a ▶ worked out from
 when its first pitch was recorded (about 10 s before the tap). Times stamped by hand in **Video timestamps** still win;
 if a whole game is off by a few seconds, set its `adjust_seconds` in the Videos tab. Live BP on the stream works the
-same. Details: [7.8](docs/HOW-IT-WORKS.md#78-a-streamed-games-video-linked-by-itself) and
+same. Details: [7.8](docs/HOW-IT-WORKS.md#78-the-camera-pitch-speeds-and-a-streamed-games-video) and
 [9.8](docs/HOW-IT-WORKS.md#98-the-video).
 
 ### How your data is kept safe
@@ -264,6 +268,7 @@ visit and reads the sheet again straight away; the sheet answers just "unchanged
 | **Sheet editors** | Editor access to the sheet | Everything the owner can, including the script and its keys | Remove their access |
 | **Recorders** | The setup link (upload token) | Add pitches, download rosters, make dashboard links | New token: delete `TOKEN` in Script properties, run `setup`, share a new setup link |
 | **The team** | The dashboard link (viewer key) | Read what the dashboard shows | **Settings → Team dashboard → Replace the link…** |
+| **The camera (BaseballCam)** | The camera code (camera key) | Read the live score; write pitch speeds (PitchSpeeds) and its stream's video link (Videos) | **Settings → Camera (BaseballCam) → Replace…** |
 | **Claude's scoresheet skill** | The scoresheet upload key | Write a transcribed game's Scoresheets row and PlayByPlay rows | **PitchTracker → Replace scoresheet upload key** in the sheet |
 | **Sheet viewers** | View access to the sheet | Read the sheet | Remove their access |
 | **GitHub** | Write access to the repository, and the `apps-script` secrets | Change the app and dashboard; deploy the script | Remove collaborators; revoke clasp at myaccount.google.com/permissions |
@@ -314,7 +319,9 @@ Full detail, including what each request to the script needs: [guide section 13]
 
 The other tabs: **Rosters** (typed in), **Summary** (built by the script), **PlayByPlay** and **Scoresheets** (from the
 scoresheet transcriptions, made outside the app; Scoresheets' `scoresheet_url` column links each game's official
-scoresheet PDF on the dashboard), **VideoTimes** and **Videos** (the video timestamps), and copies named
+scoresheet PDF on the dashboard), **VideoTimes** and **Videos** (the video timestamps), **PitchSpeeds** (one row per
+pitch the camera's radar timed: `pitch_id` (the Pitches row's `id`), `game_id`, `speed_mph`, `measured_at`, `source`,
+`updated_at`), and copies named
 *… (before update …)* kept when a layout change moved rows.
 
 ## Development

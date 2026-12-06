@@ -12,6 +12,7 @@ import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
   battedBalls, DATA_KEYS,
+  speeds, speedByGame, SPEED_BAND,
 } from './model.js';
 import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
@@ -995,7 +996,7 @@ function pitchTiles(pitches) {
     ...pitches.map((p) => h('span', {
       class: `tile t-${p.type || 'x'}${p.result === 'ball' ? ' ball' : ''}${p.zone === 'OUT' && ['SWING', 'FOUL', 'IN_PLAY'].includes(p.action) ? ' chase' : ''}`,
       title: [PITCH_TYPES[p.type] || p.type, p.zone === 'IN' ? 'in the zone' : p.zone === 'OUT' ? 'out of the zone' : '', RESULT_NAME[p.result]]
-        .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : ''),
+        .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : '') + (p.mph !== null && p.mph !== undefined ? `, ${p.mph} mph` : ''),
       text: LETTER[p.result] || '·',
     })));
 }
@@ -1369,6 +1370,8 @@ function renderPeople(main, plays, role) {
   const pitches = subject.flatMap((p) => p.pitches);
   if (pitches.length) {
     main.append(arsenalTable(role, person ? null : roster, pitches));
+    const speed = speedSection(role, subject, pitches, person ? null : roster);
+    if (speed) main.append(speed);
     if (!batter) main.append(countSection(pitches));
   }
   main.append(versusTable(role, subject, person, team));
@@ -1724,6 +1727,73 @@ function arsenalTable(role, roster, pitches) {
         ...(g.who !== null ? [h('th', { class: i ? 'repeat' : null, text: g.who })] : []),
         h(g.who !== null ? 'td' : 'th', { class: 'left', text: PITCH_TYPES[r.type] || r.type }),
         ...cells(r).map((v) => h('td', { text: v })))))))));
+}
+
+// ---------- pitch speed (model.js speeds) ----------
+// Only where the camera's radar timed some of the pitches.
+
+const mph = (v) => (v === null || v === undefined ? '–' : v.toFixed(1));
+const mphDiff = (v) => (v === null || v === undefined ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`);
+
+function speedSection(role, plays, pitches, roster) {
+  const batter = role === 'batter';
+  const sp = speeds(pitches);
+  if (!sp.timed) return null;
+  const fb = sp.byType.find((t) => t.type === 'FB');
+  const cb = sp.byType.find((t) => t.type === 'CB');
+  const tile = (label, value, hint, n) => h('div', { class: `kpi${n !== undefined && n < 5 ? ' thin' : ''}` },
+    h('span', { class: 'kpi-l', text: label }), h('span', { class: 'kpi-v', text: value }), h('span', { class: 'kpi-h', text: hint }));
+  const table = (head, rows) => h('div', { class: 'scroll' }, h('table', { class: 'stats' },
+    h('thead', {}, h('tr', {}, ...head.map((x) => h('th', { text: x })))),
+    h('tbody', {}, ...rows)));
+  const row = (first, cells, thin) => h('tr', {}, h('th', { class: 'left', text: first }),
+    ...cells.map((v) => h('td', { class: thin ? 'faint' : '', text: v })));
+  const typeName = (t) => PITCH_TYPES[t] || t || 'No type';
+  const parts = [
+    h('h2', {}, batter ? 'Speed faced ' : 'Pitch speed ', helpLink('help-speed', 'pitch speed')),
+    h('p', { class: 'muted small', text: `${sp.timed} of ${plural(sp.pitches, 'pitch', 'pitches')} timed by the camera's radar, in mph.` }),
+    h('div', { class: 'kpis' },
+      tile('Average', mph(sp.avg), `${plural(sp.timed, 'pitch', 'pitches')}`, sp.timed),
+      tile('Top', mph(sp.max), `lowest ${mph(sp.min)}`, sp.timed),
+      fb ? tile('Fastball', mph(fb.avg), `top ${mph(fb.max)} · ${plural(fb.timed, 'pitch', 'pitches')}`, fb.timed) : null,
+      cb ? tile('Curveball', mph(cb.avg), `top ${mph(cb.max)} · ${plural(cb.timed, 'pitch', 'pitches')}`, cb.timed) : null,
+      sp.gap !== null ? tile('FB − CB', mphDiff(sp.gap), 'how much slower the curveball is', Math.min(fb.timed, cb.timed)) : null),
+  ];
+  // The whole team: each pitcher's speed.
+  if (roster && !batter) {
+    const rows = roster.map((p) => ({ name: p.name, sp: speeds(p.plays.flatMap((q) => q.pitches)) })).filter((r) => r.sp.timed)
+      .sort((a, b) => b.sp.avg - a.sp.avg);
+    if (rows.length > 1) {
+      const t = (r, type) => r.sp.byType.find((x) => x.type === type);
+      parts.push(h('h3', { text: 'By pitcher' }), table(['Pitcher', 'Timed', 'Average', 'Top', 'FB avg', 'CB avg'],
+        rows.map((r) => row(r.name, [int(r.sp.timed), mph(r.sp.avg), mph(r.sp.max), mph(t(r, 'FB')?.avg), mph(t(r, 'CB')?.avg)], r.sp.timed < 5))));
+    }
+  }
+  if (sp.byType.length > 1) {
+    parts.push(h('h3', { text: 'By pitch type' }), table(['Pitch', 'Timed', 'Average', 'Top', 'Lowest'],
+      sp.byType.map((t) => row(typeName(t.type), [int(t.timed), mph(t.avg), mph(t.max), mph(t.min)], t.timed < 5))));
+  }
+  if (!batter && sp.byCount.length > 1) {
+    const first = sp.byCount[0].avg;
+    parts.push(h('h3', { text: 'As the outing goes on' }),
+      h('p', { class: 'muted small', text: 'By the pitcher\'s pitch count in the game. A drop late in the outing can mean a tired arm.' }),
+      table(['Pitches', 'Timed', 'Average', 'Top', `vs pitches ${sp.byCount[0].from}–${sp.byCount[0].to}`],
+        sp.byCount.map((g) => row(g.to === Infinity ? `${g.from}+` : `${g.from}–${g.to}`,
+          [int(g.timed), mph(g.avg), mph(g.max), g === sp.byCount[0] ? '' : mphDiff(g.avg - first)], g.timed < 5))));
+  }
+  if (sp.bands.length > 1) {
+    parts.push(h('h3', { text: 'By speed' }),
+      h('p', { class: 'muted small', text: `How ${batter ? 'the hitter' : 'batters'} handled pitches at each speed, in ${SPEED_BAND} mph bands.` }),
+      table(['Speed', 'Pitches', 'Strike %', 'Swing %', 'Whiff %', 'CSW %', 'In play'],
+        sp.bands.map((b) => row(`${b.from}–${(b.to - 0.1).toFixed(1)}`, [int(b.timed), pct(b.strikePct), pct(b.swingPct), pct(b.whiffPct), pct(b.cswPct),
+          int(b.inPlay)], b.timed < 5))));
+  }
+  const games = speedByGame(plays, model.games);
+  if (games.length > 1) {
+    parts.push(h('h3', { text: 'Game by game' }), table(['Game', 'Timed', 'Average', 'Top', 'FB avg'],
+      games.map((g) => row(g.label, [int(g.timed), mph(g.avg), mph(g.max), mph(g.fb.avg)], g.timed < 5))));
+  }
+  return h('section', { id: batter ? 'hit-speed' : 'pit-speed' }, ...parts);
 }
 
 // ---------- balls in play ----------

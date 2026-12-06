@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSetupLink, decodeConnect, encodeConnect, isValidScriptUrl, sheetCode, isSetupLinkHash,
+import {
+  buildCameraCode, decodeCameraCode, buildSetupLink, decodeConnect, encodeConnect, isValidScriptUrl, sheetCode, isSetupLinkHash,
   buildViewerLink, decodeViewerLink, isViewerLinkHash } from '../js/connect.js';
 
 const ID = 'AKfycbx3Q9d_kL2mN8pR4sT6uV0wXyZ1aB5cD7eF9gH-iJkLmNoPqRsTuVwXyZ0123456789ab';
@@ -114,4 +115,24 @@ test('dashboard links that point anywhere else are refused', () => {
     'https://www.youtube.com/watch?v=abcDEF12345',
     '', null,
   ]) assert.equal(decodeViewerLink(bad), null, String(bad));
+});
+
+test('camera codes: short for standard addresses, long otherwise, and never taken for another kind of link', () => {
+  const code = buildCameraCode({ url: settings.url, key: KEY });
+  assert.equal(code, `cam=${ID}.${KEY}`);
+  assert.deepEqual(decodeCameraCode(code), { url: settings.url, key: KEY });
+  assert.deepEqual(decodeCameraCode(`  The camera code: ${code}\n`), { url: settings.url, key: KEY }, 'inside a shared message');
+  const url = `https://script.google.com/a/macros/club.example/s/${ID}/exec`;
+  const long = buildCameraCode({ url, key: KEY });
+  assert.match(long, /^camera=[A-Za-z0-9_-]+$/);
+  assert.deepEqual(decodeCameraCode(long), { url, key: KEY });
+  assert.equal(decodeViewerLink(code), null);
+  assert.equal(decodeConnect(code), null);
+  assert.equal(decodeCameraCode(buildViewerLink(DASH, { url: settings.url, key: KEY })), null);
+  assert.equal(decodeCameraCode(buildSetupLink(APP, settings)), null);
+  const b64 = (data) => `camera=${Buffer.from(JSON.stringify(data)).toString('base64url')}`;
+  for (const bad of [b64({ v: 1, u: 'https://evil.example/exec', k: KEY }), b64({ v: 2, u: settings.url, k: KEY }),
+    b64({ v: 1, u: settings.url, k: 'bad key!' }), 'camera=nope', `cam=${ID}`, `cam=short.${KEY}`, `xcam=${ID}.${KEY}`, '', null]) {
+    assert.equal(decodeCameraCode(bad), null, String(bad));
+  }
 });

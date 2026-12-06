@@ -7,11 +7,11 @@ import {
 } from './game.js';
 import { sendLive, endLive, stopLive, getLiveStatus, onLiveStatus } from './live.js';
 import {
-  initSync, syncNow, syncSoon, refreshPending, onSyncStatus, getSyncStatus, testConnection, fetchRosters, fetchSheetGames, fetchViewerKey,
+  initSync, syncNow, syncSoon, refreshPending, onSyncStatus, getSyncStatus, testConnection, fetchRosters, fetchSheetGames, fetchViewerKey, fetchCameraKey,
 } from './sync.js';
 import { findByName, findByNumber, rosterForTeam } from './roster.js';
 import { backupJSON, exportCSV, exportPaCSV, importBackup } from './backup.js';
-import { buildSetupLink, buildViewerLink, decodeConnect, isSetupLinkHash, isValidScriptUrl, sheetCode } from './connect.js';
+import { buildSetupLink, buildViewerLink, buildCameraCode, decodeConnect, isSetupLinkHash, isValidScriptUrl, sheetCode } from './connect.js';
 import qrcodegen from './vendor/qrcodegen.js';
 
 const app = document.getElementById('app');
@@ -691,7 +691,7 @@ function pushLive() {
     return;
   }
   const last = activeEvents(current.events).at(-1);
-  sendLive(buildLiveState(current.game, current.state, last?.createdAt || current.game.createdAt));
+  sendLive(buildLiveState(current.game, current.state, last?.createdAt || current.game.createdAt, last?.type === 'pitch' ? last.id : ''));
 }
 
 function nextSeq() {
@@ -1595,6 +1595,17 @@ async function showSettings() {
         </div>
         <div class="row-buttons"><button data-act="renew-dash">Replace the link…</button></div>`
         : '<p class="muted small">Connect a sheet first, then you can share a dashboard link from here.</p>'}
+      <h2>Camera (BaseballCam)</h2>
+      ${settings.url && settings.token ? `
+        <p class="muted small">Paste this code into BaseballCam (Settings › Live score) on the camera phone. With it the
+        camera reads the live score and writes each pitch's radar speed and its stream's video link to the sheet, and
+        nothing else: it can't add or change pitches. Check the camera shows the same sheet code as this phone. Replacing the code
+        stops the old one.</p>
+        <div class="row-buttons">
+          <button data-act="share-cam" class="primary">Share camera code</button>
+          <button data-act="renew-cam">Replace…</button>
+        </div>`
+        : '<p class="muted small">Connect a sheet first, then you can share a camera code from here.</p>'}
       <h2>Use a setup link</h2>
       <input id="connect-input" placeholder="Paste a setup link" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div class="row-buttons"><button data-act="paste-link">Paste</button><button data-act="connect">Connect</button></div>
@@ -1649,6 +1660,7 @@ async function showSettings() {
     if (btn.dataset.act === 'share-link') shareSetupLink(buildSetupLink(appBaseUrl(), settingsCache));
     if (btn.dataset.act === 'show-qr') showQrDialog();
     if (['share-dash', 'qr-dash', 'open-dash', 'renew-dash'].includes(btn.dataset.act)) dashboardLinkAction(btn);
+    if (['share-cam', 'renew-cam'].includes(btn.dataset.act)) cameraCodeAction(btn);
     if (btn.dataset.act === 'paste-link') pasteInto(document.getElementById('connect-input'));
     if (btn.dataset.act === 'connect') {
       if (await connectFromLink(document.getElementById('connect-input').value)) {
@@ -1942,6 +1954,61 @@ async function shareDashboardLink(link) {
   } catch {
     toast('Could not share or copy the link on this device', 'error');
   }
+}
+
+// ---------- the camera code (BaseballCam) ----------
+// The script address and the camera key, which reads the live score and writes only pitch speeds
+// and the stream's video link. Made and replaced by the script, with the token.
+async function cameraCodeAction(btn) {
+  const renew = btn.dataset.act === 'renew-cam';
+  if (renew && !(await confirmAction('Replace the camera code?',
+    'The camera phone stops sending speeds and its video link until it gets the new code. Do this if the code reached someone it shouldn\'t have.',
+    'Replace'))) return;
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Asking the sheet…';
+  let code;
+  try {
+    code = buildCameraCode(await fetchCameraKey({ renew }));
+  } catch (err) {
+    toast(`Couldn't get the camera code: ${esc(err.message)}`, 'error');
+    return;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+  if (renew) toast('New camera code made: paste it into BaseballCam');
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'PitchTracker camera code', text: code });
+      return;
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(code);
+    toast('Camera code copied: paste it into BaseballCam');
+  } catch {
+    toast('Could not share or copy the code on this device', 'error');
+  }
+}
+
+function confirmAction(title, text, yes) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const dlg = openDialog(`
+      <h2>${esc(title)}</h2>
+      <p class="small">${esc(text)}</p>
+      <div class="row-buttons">
+        <button data-act="close">Cancel</button>
+        <button data-act="yes" class="primary">${esc(yes)}</button>
+      </div>`, (act, b, d) => {
+      if (act === 'yes') { answer = true; d.close(); }
+    });
+    dlg.addEventListener('close', () => resolve(answer));
+  });
 }
 
 // ---------- boot ----------
