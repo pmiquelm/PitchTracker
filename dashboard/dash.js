@@ -336,7 +336,7 @@ async function load(asked = false) {
   if (loading) return;
   loading = true;
   if (!model) root.replaceChildren(h('p', { class: 'state', text: 'Reading the sheet…' }));
-  else { document.getElementById('refresh')?.setAttribute('disabled', ''); setStatus('Checking the sheet…'); }
+  else { refreshBusy(true); setStatus('Checking the sheet…'); }
   try {
     const { body, timing } = await fetchData(model ? dataHash : null);
     const done = { at: Date.now(), ...timing, unchanged: !!body.unchanged };
@@ -384,9 +384,18 @@ async function load(asked = false) {
     }
   } finally {
     loading = false;
-    document.getElementById('refresh')?.removeAttribute('disabled');
+    refreshBusy(false);
     if (model && !document.getElementById('status')?.classList.contains('err')) setStatus(statusText());
   }
+}
+
+// The ↻ button spins while the sheet is read (and can't be pressed again).
+function refreshBusy(on) {
+  const b = document.getElementById('refresh');
+  if (!b) return;
+  b.disabled = on;
+  b.classList.toggle('busy', on);
+  b.setAttribute('aria-label', on ? 'Reading the sheet' : 'Refresh');
 }
 
 function writeSavedTime() {
@@ -485,7 +494,8 @@ function render() {
       onclick: () => go({ tab: id }), text: label,
     }))),
     h('div', { class: 'tools' }, session,
-      h('button', { id: 'refresh', class: 'icon', title: 'Read the sheet again', 'aria-label': 'Refresh', onclick: () => load(true), text: '↻' }),
+      h('button', { id: 'refresh', class: `icon${loading ? ' busy' : ''}`, disabled: loading, title: 'Read the sheet again',
+        'aria-label': loading ? 'Reading the sheet' : 'Refresh', onclick: () => load(true) }, h('span', { text: '↻' })),
       h('button', { id: 'help', class: `icon help${ui.tab === 'help' ? ' on' : ''}`, title: 'How the numbers work', 'aria-label': 'How the numbers work',
         'aria-pressed': String(ui.tab === 'help'), onclick: () => (ui.tab === 'help' ? history.back() : openHelp()), text: '?' })));
   const main = h('main', { class: 'page' });
