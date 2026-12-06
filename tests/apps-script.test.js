@@ -48,6 +48,36 @@ class FakeSheet {
   }
 }
 
+const TZ = 'Europe/Berlin';
+// Utilities.formatDate(d, tz, 'Z'): the offset from UTC, like +0200.
+function zone(d, tz) {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(d).find((x) => x.type === 'timeZoneName').value;
+  const m = /([+-])(\d\d):(\d\d)/.exec(name);
+  return m ? `${m[1]}${m[2]}${m[3]}` : '+0000';
+}
+const offsetMs = (d) => { const z = zone(d, TZ); return (z[0] === '-' ? -1 : 1) * (Number(z.slice(1, 3)) * 60 + Number(z.slice(3))) * 60000; };
+const colNumber = (letters) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+// What values.batchGet sends for "'Tab'!1:1" or "'Tab'!C2:S": unformatted values, dates as serial
+// numbers in the sheet's time zone, formulas as what they show, trailing empty cells and rows left out.
+function fakeBatchRange(ss, range) {
+  const m = /^'((?:[^']|'')+)'!([A-Z]*)(\d+):([A-Z]*)(\d*)$/.exec(range);
+  assert.ok(m, range);
+  const sheet = ss.getSheetByName(m[1].replace(/''/g, "'"));
+  assert.ok(sheet, `no tab ${m[1]}`);
+  const c0 = m[2] ? colNumber(m[2]) : 1;
+  const c1 = m[4] ? colNumber(m[4]) : Infinity;
+  const r1 = m[5] ? Number(m[5]) : sheet.cells.length;
+  const value = (v) => (v instanceof Date ? (v.getTime() + offsetMs(v)) / 86400000 + 25569
+    : typeof v === 'string' && v.startsWith('=') ? (/^=\{"video"/.test(v) ? 'video' : '') : v ?? '');
+  const rows = sheet.cells.slice(Number(m[3]) - 1, r1).map((r) => {
+    const out = r.slice(c0 - 1, c1 === Infinity ? undefined : c1).map(value);
+    while (out.length && out[out.length - 1] === '') out.pop();
+    return out;
+  });
+  while (rows.length && !rows[rows.length - 1].length) rows.pop();
+  return rows.length ? rows : undefined;
+}
+
 function load(sheets = {}) {
   const ss = {
     // A real sheet always has room for its data
@@ -55,6 +85,9 @@ function load(sheets = {}) {
       { cells, maxCols: Math.max(26, ...cells.map((r) => r.length)) })),
     getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; },
     insertSheet(n) { const s = new FakeSheet(n); this.sheets.push(s); return s; },
+    getSheets() { return this.sheets; },
+    getId: () => 'sheet-id',
+    getSpreadsheetTimeZone: () => TZ,
   };
   const props = new Map([['TOKEN', 'tok']]);
   const cache = new Map();
@@ -64,7 +97,7 @@ function load(sheets = {}) {
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k), setProperty: (k, v) => props.set(k, v) }) },
-    Utilities: { sleep: () => { sleeps += 1; if (onSleep) onSleep(); }, getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: () => '2026-11-17 10-00',
+    Utilities: { sleep: () => { sleeps += 1; if (onSleep) onSleep(); }, getUuid: () => `0000000${++uuids}-1111-4222-8333-444455556666`, formatDate: (d, tz, f) => (f === 'Z' ? zone(d, tz) : '2026-11-17 10-00'),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, text) => [...createHash(alg).update(text, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes.map((b) => b & 255)).toString('base64url') },
@@ -73,13 +106,24 @@ function load(sheets = {}) {
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }) },
     ContentService: { createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }), MimeType: { JSON: 'json' } },
   };
+  // The Sheets API (advanced service), off until a test turns it on: api.sheetsApi(true or 'fail').
+  const apiCalls = [];
+  let sheetsApiMode = false;
+  const sheetsApi = { Spreadsheets: { Values: { batchGet: (id, opts) => {
+    apiCalls.push(opts.ranges);
+    if (sheetsApiMode === 'fail') throw new Error('API call to sheets.spreadsheets.values.batchGet failed');
+    assert.equal(id, 'sheet-id');
+    assert.deepEqual([opts.valueRenderOption, opts.dateTimeRenderOption], ['UNFORMATTED_VALUE', 'SERIAL_NUMBER']);
+    return { valueRanges: opts.ranges.map((range) => ({ range, values: fakeBatchRange(ss, range) })) };
+  } } } };
   vm.createContext(ctx);
   vm.runInContext(`${readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8')}
     this.api = { setup, doPost, doGet, HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, youtubeId, scoresheetUrl, columnLetter, pbpVideoFormula,
       videoToolGames, videoToolEvents, saveVideoLink, setVideoTime };`, ctx);
   const { HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, ...fns } = ctx.api;
   return { ss, props, ...fns, HEADERS: [...HEADERS], PA_HEADERS: [...PA_HEADERS], DASH_PBP_COLUMNS: [...DASH_PBP_COLUMNS], // copied out of the sandbox for deepEqual
-    sleeps: () => sleeps, onSleep: (fn) => { onSleep = fn; } };
+    sleeps: () => sleeps, onSleep: (fn) => { onSleep = fn; },
+    sheetsApi: (mode) => { sheetsApiMode = mode; ctx.Sheets = mode ? sheetsApi : undefined; }, apiCalls };
 }
 
 const post = (api, body) => api.doPost({ postData: { contents: JSON.stringify({ token: 'tok', ...body }) } });
@@ -89,9 +133,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 18);
+  assert.equal(api.doGet().version, 19);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 18, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 19, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -209,7 +253,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 18);
+  assert.equal(res.version, 19);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -455,7 +499,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 18]);
+  assert.deepEqual([a.ok, a.version], [true, 19]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -553,10 +597,11 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   assert.match(first.hash, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(first.unchanged, undefined);
   assert.equal(first.pitches.rows.length, 1);
-  for (const k of ['open', 'pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'scoresheets', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
+  for (const k of ['open', 'headers', 'rows', 'hash', 'total']) assert.equal(typeof first.ms[k], 'number', k);
+  assert.equal(first.ms.via, 'tab by tab', 'without the Sheets API');
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 18]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 19]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
@@ -600,6 +645,74 @@ test('the dashboard gets scoresheet links from the Scoresheets tab, by header na
   api.ss.getSheetByName('Scoresheets').cells = [['game_id', 'notation'], ['g1', 'game: g1']];
   const d = dash(api, key);
   assert.deepEqual([d.ok, d.scoresheets], [true, {}]);
+});
+
+// A sheet with something in every tab the dashboard reads, dates in summer and winter time included.
+function fullSheet() {
+  const api = withPbp(pbpGame1());
+  api.setup();
+  post(api, {
+    rows: [{ id: 'p1', game_id: G1, batter: 'A', pitch_type: 'FB', result: 'ball', recorded_at: '2026-04-11T13:02:07.600Z' },
+      { id: 'p2', game_id: G1, batter: 'A', deleted: true },
+      { id: 'p3', game_id: 'g2', batter: 'B', result: 'called_strike', recorded_at: '2026-11-17T22:59:59Z' },
+      { id: 'p4', game_id: 'g2', batter: 'B', recorded_at: '2026-03-29T00:30:00Z' }],
+    pas: [{ id: 'a1', game_id: G1, batter: 'A', result: 'K', session_type: 'bp' }],
+  });
+  api.setVideoTime(G1, 2, 75, LINK);
+  api.saveVideoLink(G1, LINK);
+  const videos = api.ss.getSheetByName('Videos').cells;
+  videos[1][2] = new Date('2026-04-11T12:58:31Z');
+  videos[1][3] = -4;
+  api.ss.insertSheet("Score'sheets").cells = [['x']]; // a tab name that needs quoting, not read
+  api.ss.insertSheet('Scoresheets').cells = [['game_id', 'notation', 'scoresheet_url'], [G1, 'game', SHEET_URL], ['g2', 'game', '']];
+  const { key } = post(api, { action: 'viewerKey' });
+  return { api, key };
+}
+
+test('with the Sheets API on, the dashboard reads everything in two calls and gets exactly the same', () => {
+  const { api, key } = fullSheet();
+  const slow = dash(api, key);
+  assert.equal(slow.ms.via, 'tab by tab');
+  api.sheetsApi(true);
+  const fast = dash(api, key);
+  assert.equal(fast.ms.via, 'Sheets API');
+  assert.equal(fast.ms.fallback, undefined);
+  assert.equal(api.apiCalls.length, 2, 'one call for the headers, one for the data');
+  for (const k of DATA_KEYS) assert.deepEqual(fast[k], slow[k], k);
+  assert.equal(fast.hash, slow.hash, 'the same fingerprint, so a saved copy stays "unchanged"');
+  assert.equal(fast.pitches.rows.length, 3, 'deleted rows left out');
+  assert.equal(fast.pitches.rows[0][fast.pitches.cols.indexOf('recorded_at')], Date.parse('2026-04-11T13:02:08Z') / 1000);
+  assert.deepEqual(fast.pitches.rows.slice(1).map((r) => r[fast.pitches.cols.indexOf('recorded_at')]),
+    [Date.parse('2026-11-17T22:59:59Z') / 1000, Date.parse('2026-03-29T00:30:00Z') / 1000], 'winter time, and the night the clocks change');
+  assert.deepEqual(fast.videoStarts, { [G1]: { at: Date.parse('2026-04-11T12:58:31Z'), adjust: -4 } });
+  assert.deepEqual(fast.scoresheets, { [G1]: SHEET_URL });
+  // PlayByPlay below the header: only up to its last column needed, never the video formula after it.
+  const [headers, data] = api.apiCalls;
+  assert.ok(headers.every((r) => r.endsWith('!1:1')));
+  const pbp = data.find((r) => r.startsWith("'PlayByPlay'!"));
+  assert.equal(pbp, `'PlayByPlay'!A2:${api.columnLetter(PBP_HEADERS.indexOf('runner') + 1)}`);
+  assert.equal(dash(api, key, fast.hash).unchanged, true);
+});
+
+test('if the Sheets API call fails, the dashboard reads tab by tab and says why', () => {
+  const { api, key } = fullSheet();
+  const slow = dash(api, key);
+  api.sheetsApi('fail');
+  const d = dash(api, key);
+  assert.equal(d.ok, true);
+  assert.equal(d.ms.via, 'tab by tab');
+  assert.match(d.ms.fallback, /batchGet failed/);
+  assert.equal(d.hash, slow.hash);
+});
+
+test('with the Sheets API on, a sheet without the optional tabs still works', () => {
+  const api = load();
+  api.setup();
+  const { key } = post(api, { action: 'viewerKey' });
+  api.sheetsApi(true);
+  const d = dash(api, key);
+  assert.equal(d.ms.via, 'Sheets API', d.ms.fallback);
+  assert.deepEqual([d.pbp.rows, d.videoTimes.rows, d.pitches.rows, d.videos, d.scoresheets], [[], [], [], {}, {}]);
 });
 
 test('live score: written with the token to the cache, read with the viewer key, never the sheet', () => {

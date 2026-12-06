@@ -149,6 +149,11 @@ time, the dashboard asks to confirm the sheet code.
 The link carries a separate, read-only **viewer key**, never the upload token. **Replace the link…** makes a new key:
 every old dashboard link stops working, and recorders aren't affected.
 
+**Faster dashboard (optional, once):** in the sheet, **Extensions → Apps Script → Services (+ next to it) → Google Sheets
+API → Add**. The script then reads every tab in two calls instead of a few per tab, a few seconds less on every refresh.
+Without it everything still works, just slower. If Google asks you to authorize again, accept it once. The
+dashboard's "Last read of the sheet" line (on the ? page and in the browser console) says `read Sheets API` when it's on.
+
 ### 6. Share the sheet itself (optional)
 
 For people who should see the raw data: Google Sheets **Share → Viewer**. Give **Editor** only to people you'd trust

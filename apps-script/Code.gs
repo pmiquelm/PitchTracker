@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 18;
+const VERSION = 19;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -351,17 +351,21 @@ function dashboard_(body) {
     const ms = {};
     const timed = (name, fn) => { const t = Date.now(); const v = fn(); ms[name] = Date.now() - t; return v; };
     const ss = timed('open', () => SpreadsheetApp.getActiveSpreadsheet());
-    const videos = timed('videos', () => readVideoRows_(ss));
-    const data = {
-      pitches: timed('pitches', () => readTab_(ss, SHEET_NAME, DASH_PITCH_COLUMNS, true)),
-      pas: timed('pas', () => readTab_(ss, PA_SHEET_NAME, DASH_PA_COLUMNS, true)),
-      pbp: timed('pbp', () => readTab_(ss, PBP_SHEET_NAME, DASH_PBP_COLUMNS, false)),
-      videoTimes: timed('videoTimes', () => readTab_(ss, VIDEO_TIMES_SHEET_NAME, DASH_VIDEO_TIME_COLUMNS, false)),
-      videos: videoLinksOf_(videos),
-      // When each streamed game's video starts, so the dashboard can work out its plays' times.
-      videoStarts: videoStartsOf_(videos),
-      scoresheets: timed('scoresheets', () => readScoresheetLinks_(ss)),
-    };
+    let data = null;
+    // The fast way: every tab in two calls to the Sheets API. Without the API turned on (or if it
+    // fails), each tab is read on its own, which takes a few seconds longer.
+    if (typeof Sheets !== 'undefined') {
+      try {
+        data = readDashboard_(sheetsApiReader_(ss), ms);
+        ms.via = 'Sheets API';
+      } catch (err) {
+        ms.fallback = String(err).slice(0, 200);
+      }
+    }
+    if (!data) {
+      data = readDashboard_(tabReader_(ss), ms);
+      ms.via = 'tab by tab';
+    }
     // A fingerprint of the data: a dashboard that already has this copy (it sends `have`) gets
     // "unchanged" instead of everything again. Every way the sheet can change (uploads, the
     // video tool, hand edits, the Sheets API) shows up here, because it's worked out from what
@@ -381,34 +385,139 @@ function dashboard_(body) {
   }
 }
 
-// A tab as {cols, rows}: the given columns, found by header name, so a moved column never mixes
-// data up. Only the block from the first to the last of them is read, so columns after it (such as
-// PlayByPlay's video formula, the slowest thing in the sheet to read) are never touched. Rows
-// without a game and deleted rows are left out; dates become 'yyyy-MM-dd', except recorded_at:
-// seconds since 1970, for video times.
-function readTab_(ss, name, wanted, dropDeleted) {
-  const sheet = ss.getSheetByName(name);
-  const lastRow = sheet ? sheet.getLastRow() : 0;
-  const lastCol = sheet ? sheet.getLastColumn() : 0;
-  const none = { cols: wanted, rows: [] };
-  if (lastRow < 2 || lastCol < 1) return none;
-  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(cellText);
-  const game = header.indexOf('game_id');
-  if (game < 0) return none;
-  const deleted = dropDeleted ? header.indexOf('deleted') : -1;
-  const at = wanted.map((h) => header.indexOf(h));
-  const used = at.concat([game, deleted]).filter((i) => i >= 0);
-  const first = Math.min.apply(null, used);
-  const values = sheet.getRange(2, first + 1, lastRow - 1, Math.max.apply(null, used) - first + 1).getValues();
-  const tz = ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'UTC';
-  const rows = [];
-  for (let r = 0; r < values.length; r++) {
-    const row = values[r];
-    if (!cellText(row[game - first])) continue;
-    if (deleted >= 0 && (row[deleted - first] === true || cellText(row[deleted - first]).toUpperCase() === 'TRUE')) continue;
-    rows.push(at.map((i, j) => (i < 0 ? '' : wanted[j] === 'recorded_at' ? epochSeconds_(row[i - first]) : dashValue_(row[i - first], tz))));
-  }
-  return { cols: wanted, rows: rows };
+// Everything the dashboard gets from the sheet, read through `reader` in two steps: the header
+// row of every tab, then only the columns needed (found by header name, so a moved column never
+// mixes data up). Columns after the last one needed, such as PlayByPlay's video formula (the
+// slowest thing in the sheet to read), are never touched below the header.
+function readDashboard_(reader, ms) {
+  const timed = (name, fn) => { const t = Date.now(); const v = fn(); ms[name] = Date.now() - t; return v; };
+  const tabs = [
+    { key: 'pitches', name: SHEET_NAME, wanted: DASH_PITCH_COLUMNS, dropDeleted: true },
+    { key: 'pas', name: PA_SHEET_NAME, wanted: DASH_PA_COLUMNS, dropDeleted: true },
+    { key: 'pbp', name: PBP_SHEET_NAME, wanted: DASH_PBP_COLUMNS },
+    { key: 'videoTimes', name: VIDEO_TIMES_SHEET_NAME, wanted: DASH_VIDEO_TIME_COLUMNS },
+    { key: 'videos', name: VIDEO_LINKS_SHEET_NAME },
+    { key: 'scoresheets', name: SCORESHEETS_SHEET_NAME },
+  ];
+  const headers = timed('headers', () => reader.headers(tabs.map((t) => t.name)));
+  tabs.forEach((t, k) => {
+    // null: no such tab (or nothing in it), so nothing to read.
+    if (!headers[k]) { t.use = []; return; }
+    const header = headers[k].map(cellText);
+    if (t.key === 'videos') {
+      t.col = videoColumnsOf_(header);
+      t.use = 'game_id' in t.col && 'youtube_link' in t.col ? Object.keys(t.col).map((c) => t.col[c]) : [];
+      return;
+    }
+    t.game = header.indexOf('game_id');
+    if (t.key === 'scoresheets') {
+      t.url = header.indexOf('scoresheet_url');
+      t.use = t.game >= 0 && t.url >= 0 ? [t.game, t.url] : [];
+      return;
+    }
+    t.deleted = t.dropDeleted ? header.indexOf('deleted') : -1;
+    t.at = t.wanted.map((h) => header.indexOf(h));
+    t.use = t.game < 0 ? [] : t.at.concat([t.game, t.deleted]).filter((i) => i >= 0);
+  });
+  // Each tab's block: from its first column needed to its last, from row 2 down.
+  const wanted = tabs.filter((t) => t.use.length);
+  wanted.forEach((t) => { t.first = Math.min.apply(null, t.use); t.last = Math.max.apply(null, t.use); });
+  const blocks = timed('rows', () => reader.rows(wanted.map((t) => ({ name: t.name, first: t.first, last: t.last }))));
+  wanted.forEach((t, k) => { t.values = blocks[k] || []; });
+  const out = {};
+  const tz = reader.timeZone;
+  tabs.slice(0, 4).forEach((t) => {
+    const rows = [];
+    (t.values || []).forEach((row) => {
+      const cell = (i) => row[i - t.first];
+      if (!cellText(cell(t.game))) return;
+      if (t.deleted >= 0 && (cell(t.deleted) === true || cellText(cell(t.deleted)).toUpperCase() === 'TRUE')) return;
+      rows.push(t.at.map((i, j) => (i < 0 ? '' : t.wanted[j] === 'recorded_at' ? reader.seconds(cell(i)) : dashValue_(cell(i), tz))));
+    });
+    out[t.key] = { cols: t.wanted, rows: rows };
+  });
+  const v = tabs[4];
+  const videos = videoRowsOf_(v.col || {}, v.values || [], reader.seconds, v.first || 0);
+  const sc = tabs[5];
+  const scoresheets = {};
+  (sc.values || []).forEach((row) => {
+    const link = scoresheetUrl(row[sc.url - sc.first]);
+    const game = cellText(row[sc.game - sc.first]);
+    if (game && link) scoresheets[game] = link;
+  });
+  return {
+    pitches: out.pitches,
+    pas: out.pas,
+    pbp: out.pbp,
+    videoTimes: out.videoTimes,
+    videos: videoLinksOf_(videos),
+    // When each streamed game's video starts, so the dashboard can work out its plays' times.
+    videoStarts: videoStartsOf_(videos),
+    scoresheets: scoresheets,
+  };
+}
+
+// Reads a tab at a time through SpreadsheetApp: a few calls to Google for every tab.
+function tabReader_(ss) {
+  const sheets = {};
+  return {
+    timeZone: ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'UTC',
+    seconds: epochSeconds_,
+    headers: (names) => names.map((name) => {
+      const sheet = ss.getSheetByName(name);
+      const lastCol = sheet ? sheet.getLastColumn() : 0;
+      const lastRow = sheet ? sheet.getLastRow() : 0;
+      sheets[name] = { sheet: sheet, lastRow: lastRow };
+      return lastRow >= 1 && lastCol >= 1 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : null;
+    }),
+    rows: (blocks) => blocks.map((b) => {
+      const s = sheets[b.name];
+      return s && s.lastRow >= 2 ? s.sheet.getRange(2, b.first + 1, s.lastRow - 1, b.last - b.first + 1).getValues() : [];
+    }),
+  };
+}
+
+// Reads every tab at once through the Sheets API (the advanced service "Google Sheets API", added
+// under Services in the script editor): one call for all the header rows, one for all the data.
+// Values come unformatted: dates as serial numbers in the spreadsheet's time zone.
+function sheetsApiReader_(ss) {
+  const id = ss.getId();
+  const tz = ss.getSpreadsheetTimeZone();
+  const present = {};
+  ss.getSheets().forEach((sh) => { present[sh.getName()] = true; });
+  const quote = (name) => "'" + name.replace(/'/g, "''") + "'";
+  const get = (ranges) => {
+    if (!ranges.length) return [];
+    const res = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ranges, valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
+    const got = (res && res.valueRanges) || [];
+    if (got.length !== ranges.length) throw new Error('The Sheets API sent ' + got.length + ' ranges for ' + ranges.length);
+    return got.map((r) => r.values || []);
+  };
+  const offsets = {};
+  // The time zone's offset from UTC (ms) at a moment, worked out once per hour of time.
+  const offset = (ms) => {
+    const hour = Math.floor(ms / 3600000);
+    if (!(hour in offsets)) {
+      const z = Utilities.formatDate(new Date(hour * 3600000), tz, 'Z');
+      offsets[hour] = (z[0] === '-' ? -1 : 1) * (Number(z.slice(1, 3)) * 60 + Number(z.slice(3, 5))) * 60000;
+    }
+    return offsets[hour];
+  };
+  return {
+    timeZone: tz,
+    seconds: (v) => {
+      if (typeof v !== 'number') return epochSeconds_(v);
+      if (!Number.isFinite(v)) return '';
+      const local = (v - 25569) * 86400000; // the clock time it shows, as if it were UTC
+      return Math.round((local - offset(local - offset(local))) / 1000);
+    },
+    headers: (names) => {
+      const there = names.filter((n) => present[n]);
+      const got = get(there.map((n) => quote(n) + '!1:1'));
+      return names.map((n) => (present[n] ? got[there.indexOf(n)][0] || [] : null));
+    },
+    rows: (blocks) => get(blocks.map((b) => quote(b.name) + '!' + columnLetter(b.first + 1) + '2:' + columnLetter(b.last + 1))),
+  };
 }
 
 // A date cell (or text a date can be read from) as whole seconds since 1970; '' if it isn't one.
@@ -608,13 +717,32 @@ function readVideoRows_(ss) {
   const col = videoColumns_(sheet, false);
   if (!('game_id' in col) || !('youtube_link' in col)) return [];
   const width = Math.max.apply(null, Object.keys(col).map((k) => col[k])) + 1;
-  const get = (r, name) => (name in col ? r[col[name]] : '');
+  return videoRowsOf_(col, sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues(), epochSeconds_, 0);
+}
+
+// The Videos tab's columns from its header row, as videoColumns_ finds them (without adding any).
+function videoColumnsOf_(header) {
+  const col = {};
+  const named = header.some((x) => VIDEO_LINKS_HEADERS.indexOf(x) >= 0);
+  VIDEO_LINKS_HEADERS.forEach((h, i) => {
+    let at = header.indexOf(h);
+    if (at < 0 && i < 2 && !named) at = i; // no header row
+    if (at >= 0) col[h] = at;
+  });
+  return col;
+}
+
+// Rows of the Videos tab from row 2, whose first cell is column `first` (0-based); `seconds` reads
+// a started_at cell.
+function videoRowsOf_(col, values, seconds, first) {
+  if (!('game_id' in col) || !('youtube_link' in col)) return [];
+  const get = (r, name) => (name in col ? r[col[name] - first] : '');
   const out = [];
-  sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues().forEach((r, i) => {
+  values.forEach((r, i) => {
     const game = cellText(get(r, 'game_id'));
     const id = youtubeId(get(r, 'youtube_link'));
     if (!game || !id) return;
-    const started = epochSeconds_(get(r, 'started_at'));
+    const started = seconds(get(r, 'started_at'));
     const adjust = Number(get(r, 'adjust_seconds'));
     out.push({ row: i + 2, game: game, id: id, startedAt: started === '' ? null : started * 1000,
       adjust: Number.isFinite(adjust) && Math.abs(adjust) <= MAX_ADJUST_SECONDS ? adjust : 0 });
@@ -651,24 +779,6 @@ function scoresheetUrl(text) {
   const m = String(text == null ? '' : text).trim()
     .match(/^https:\/\/bsm\.baseball-softball\.de\/matches\/(\d{1,9})\/combined_scoresheets\/(Spiel-[0-9]{1,12}-[0-9]{1,2})$/);
   return m ? 'https://bsm.baseball-softball.de/matches/' + m[1] + '/combined_scoresheets/' + m[2] : '';
-}
-
-// game_id → scoresheet link, from the Scoresheets tab's `scoresheet_url` column (found by header
-// name; no column, no links).
-function readScoresheetLinks_(ss) {
-  const sheet = ss.getSheetByName(SCORESHEETS_SHEET_NAME);
-  const links = {};
-  if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 1) return links;
-  const values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
-  const header = values[0].map(cellText);
-  const game = header.indexOf('game_id');
-  const url = header.indexOf('scoresheet_url');
-  if (game < 0 || url < 0) return links;
-  values.slice(1).forEach((r) => {
-    const link = scoresheetUrl(r[url]);
-    if (cellText(r[game]) && link) links[cellText(r[game])] = link;
-  });
-  return links;
 }
 
 // The video column's formula, built from where PlayByPlay's columns are now.
