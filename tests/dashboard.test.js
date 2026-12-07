@@ -1,7 +1,7 @@
 // The team dashboard's numbers (dashboard/model.js), from data shaped like the script sends it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS, battedBalls, speeds, speedLine, speedByGame, SPEED_COUNT_GROUPS } from '../dashboard/model.js';
+import { buildModel, scoresheetLink, line, outcomeOf, arsenal, players, gameTitle, filterSession, outcomeCounts, byGame, countGrid, versus, better, atBatOrder, autoVideoTime, AUTO_VIDEO_LEAD_SECONDS, pitchVideoTimes, battedBalls, speeds, speedLine, speedByGame, SPEED_COUNT_GROUPS } from '../dashboard/model.js';
 
 const tab = (cols, rows) => ({ cols, rows: rows.map((r) => cols.map((c) => r[c] ?? '')) });
 const PBP_COLS = ['game_id', 'date', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team', 'batter', 'pitcher',
@@ -203,6 +203,26 @@ test('each game carries its scoresheet link, only when it is a federation scores
   }
 });
 
+test("each pitch's video time follows its play's, in games scored live", () => {
+  const q = (at) => ({ at, video: 'x' });
+  const plays = [
+    { game: 'live', video: 100, pitches: [q(1000), q(1020), q(1045)] },
+    { game: 'live', video: null, pitches: [q(2000), q(2015)] }, // no time for the play: none for its pitches
+    { game: 'live', video: 300, pitches: [q(null), q(3000), q(3000 + 20 * 60)] }, // untimed and stray taps
+    { game: 'typed', video: 50, pitches: [q(500), q(501), q(503)] }, // typed in afterwards
+    { game: 'typed', video: 80, pitches: [q(600), q(601)] },
+    { game: 'one', video: 70, pitches: [q(700)] }, // single pitches: nothing to judge, the play's time
+  ];
+  pitchVideoTimes(plays);
+  const v = (i) => plays[i].pitches.map((x) => x.video);
+  assert.deepEqual(v(0), [100, 120, 145]);
+  assert.deepEqual(v(1), [null, null]);
+  assert.deepEqual(v(2), [null, 300, null]);
+  assert.deepEqual(v(3), [null, null, null]);
+  assert.deepEqual(v(4), [null, null]);
+  assert.deepEqual(v(5), [70]);
+});
+
 test('video times are worked out from the stream start where nobody stamped one', () => {
   const START = Date.parse('2026-04-11T14:00:00Z');
   const t = (sec) => START / 1000 + sec; // seconds since 1970, `sec` after the video starts
@@ -222,6 +242,7 @@ test('video times are worked out from the stream start where nobody stamped one'
   assert.equal(play(1).videoAuto, undefined);
   assert.equal(play(2).video, 1400 - AUTO_VIDEO_LEAD_SECONDS, 'from its first pitch');
   assert.equal(play(2).videoAuto, true);
+  assert.deepEqual(play(1).pitches.map((x) => x.video), [1292, 1312], "pitches: from the play's time, 20 s apart");
   assert.equal(play(3).video, null, 'a steal has no pitch of its own');
   assert.equal(game.timed, 3);
   // The hand adjustment moves every worked-out time; a play before the video started gets none.

@@ -115,6 +115,7 @@ function pitchOf(p) {
     at: num(p.recorded_at), // when the scorer recorded it, seconds since 1970 (for video times)
     count: num(p.pitcher_pitch_count), // the pitcher's n-th pitch of the game
     mph: speedOf(p.speed_mph), // the camera's radar reading (PitchSpeeds tab), null if none
+    video: null, // the second of the game's video where this pitch is (pitchVideoTimes)
   };
 }
 
@@ -131,6 +132,40 @@ export function autoVideoTime(play, start) {
   if (!start || at === null || !Number.isFinite(start.at)) return null;
   const sec = Math.round(at - start.at / 1000 - AUTO_VIDEO_LEAD_SECONDS + (Number(start.adjust) || 0));
   return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
+}
+
+// A game's pitches were tapped in as they were thrown (scored live, at the field or from the video
+// as it played), not typed in afterwards, when the taps within an at-bat are this far apart or more
+// (the median gap; live it's usually 15 to 30 seconds, typed in afterwards one or two).
+export const LIVE_PITCH_GAP_SECONDS = 5;
+// A pitch more than this long after its at-bat's first one is a stray tap: no time for it.
+const MAX_AT_BAT_SECONDS = 15 * 60;
+
+// Each pitch's own moment in the video, in games scored live: its play's time, moved on by how long
+// after the at-bat's first pitch it was recorded. Plays without a video time (and their pitches),
+// and games whose pitches were typed in after the fact, get none.
+export function pitchVideoTimes(plays) {
+  const gaps = new Map(); // game → gaps between taps within at-bats
+  for (const p of plays) {
+    const at = p.pitches.map((q) => q.at).filter((v) => v !== null);
+    const list = gaps.get(p.game) || [];
+    for (let i = 1; i < at.length; i++) list.push(at[i] - at[i - 1]);
+    gaps.set(p.game, list);
+  }
+  const live = new Set([...gaps].filter(([, g]) => !g.length || median(g) >= LIVE_PITCH_GAP_SECONDS).map(([game]) => game));
+  for (const p of plays) {
+    const first = p.pitches.find((q) => q.at !== null)?.at ?? null;
+    for (const q of p.pitches) {
+      const d = q.at === null || first === null ? null : q.at - first;
+      q.video = p.video !== null && live.has(p.game) && d !== null && d >= 0 && d <= MAX_AT_BAT_SECONDS ? Math.round(p.video + d) : null;
+    }
+  }
+}
+
+function median(list) {
+  const v = list.slice().sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
 // Whether two spellings of a batter's name share a word ("Max" and "Leidinger Max").
@@ -313,6 +348,7 @@ export function buildModel(data) {
     p.video = autoVideoTime(p, videoStarts[p.game]);
     if (p.video !== null) p.videoAuto = true;
   }
+  pitchVideoTimes(plays);
 
   return {
     plays,
