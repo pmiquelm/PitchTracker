@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rates, model, valuePlays, gamePlayers, gameTeams, seasonValues, sumValues, baseLabel } from '../dashboard/winprob.js';
 import { BOARDS, longestRun, top, leaderboards } from '../dashboard/leaders.js';
-import { buildModel } from '../dashboard/model.js';
+import { buildModel, cumulativeValues } from '../dashboard/model.js';
 
 const typical = model(rates([], []));
 
@@ -170,4 +170,23 @@ test('every leaderboard has its board', () => {
     const b = leaderboards(seasonPlays(), [], side, null);
     assert.deepEqual(Object.keys(b).sort(), BOARDS[side].map((x) => x.id).sort());
   }
+});
+
+test('season so far: running totals game by game, carried over the games a player missed', () => {
+  const games = [{ id: 'G3', date: '2026-04-03', number: null, title: 'Third' }, { id: 'G1', date: '2026-04-01', number: null, title: 'First' },
+    { id: 'G2', date: '2026-04-02', number: null, title: 'Second' }];
+  const g3 = { game: 'G3', seq: 1, team: 'Us', opp: 'Them', batter: 'Bo', pitcher: 'P', code: '1B', isPa: true, outcome: '1B', pitches: [],
+    wp: { wpa: 5, wpaClean: 5, re24: 0.4, re24Clean: 0.4, li: 1, errorFielder: '', fielders: '', runner: '' } };
+  const c = cumulativeValues([...seasonPlays(), g3], games, 'Us', 'batter');
+  assert.deepEqual(c.map((g) => [g.id, g.label]), [['G1', '04/01'], ['G3', '04/03']], 'date order; a game with no values is left out');
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  close(c[0].team.game.wpa, -5); // Ann -7, Pinch +2
+  close(c[1].team.total.wpa, 0);
+  close(c[1].team.total.runs, -0.6 + 0.4);
+  const ann = 'Us\u0000Ann';
+  close(c[1].totals.get(ann).wpa, -7);
+  assert.ok(!c[1].players.has(ann), 'Ann missed G3: her total carries over');
+  close(c[0].players.get(ann).parts.run.wpa, -4);
+  const p = cumulativeValues(seasonPlays(), games, 'Them', 'pitcher');
+  close(p[0].totals.get('Them\u0000P').wpa, 6);
 });

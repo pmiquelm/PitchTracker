@@ -362,6 +362,7 @@ details.model summary { cursor: pointer; font-weight: 600; }
 .chart-box .axis { fill: var(--muted); font-size: 11px; }
 .chart-box .line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .chart-box .line.team { stroke: var(--muted); stroke-width: 1.5; opacity: .55; }
+.chart-box .line.mate { stroke: var(--muted); stroke-width: 1; opacity: .3; }
 .chart-box .pt { fill: var(--accent); stroke: var(--accent); stroke-width: 2; }
 .chart-box .pt-FB { fill: var(--fb); stroke: var(--fb); stroke-width: 1.5; }
 .chart-box .pt-CB { fill: var(--cb); stroke: var(--cb); stroke-width: 1.5; }
