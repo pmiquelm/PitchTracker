@@ -344,10 +344,11 @@ export function credits(p) {
   }
   if (code === 'PR') return out;
   if (['SB', 'CS', 'CS-E', 'PK'].includes(code)) {
-    if (v.runner) give('bat', bt, 'Runner', v.runner, clean); else give('bat', bt, 'Given', null, clean);
+    const stole = { sb: code === 'SB' ? 1 : 0, cs: code === 'CS' || code === 'PK' ? 1 : 0 };
+    if (v.runner) give('bat', bt, 'Runner', v.runner, clean, 1, stole); else give('bat', bt, 'Given', null, clean);
     const f = fl[0] && fl[0] !== p.pitcher ? fl[0] : null;
-    if (p.pitcher) give('field', ft, 'Pitcher', p.pitcher, clean, f ? -0.5 : -1);
-    if (f) give('field', ft, 'Fielder', f, clean, -0.5);
+    if (p.pitcher) give('field', ft, 'Pitcher', p.pitcher, clean, f ? -0.5 : -1, { runGame: 1 });
+    if (f) give('field', ft, 'Fielder', f, clean, -0.5, { runGame: 1 });
   } else {
     give('bat', bt, 'Given', null, clean);
     if (code === 'PB' && fl[0]) give('field', ft, 'Fielder', fl[0], clean, -1);
@@ -386,6 +387,60 @@ export function gamePlayers(plays) {
     pit: r.roles.has('Pitcher') ? r.pit : null, fld: r.roles.has('Fielder') ? r.fld : null,
     wpa: r.wpa, re24: r.re24,
   })).sort((a, b) => b.wpa - a.wpa || a.who.localeCompare(b.who));
+}
+
+// Season totals per player, from every play with a value (scoresheet games), keyed "team\u0000name"
+// like players() in model.js. Each player's credits by role, in WPA (points) and runs (RE24):
+// for the Hitters page, hitting, running (steals, caught stealing, pickoffs) and fielding (errors,
+// passed balls, the catcher's or fielder's half of the running game); for the Pitchers page,
+// pitching (plate appearances, wild pitches, balks, the rest of a dropped third strike) and the
+// running game (the pitcher's half of steals, caught stealing and pickoffs). An error leaves the
+// hitter and pitcher as if the play was made, as in gamePlayers(). `bat` and `pit` are each page's
+// net, or null for a player with no credit on that side; `games` counts scoresheet games with any.
+export function seasonValues(plays) {
+  const by = new Map();
+  const part = () => ({ wpa: 0, runs: 0 });
+  for (const p of plays) {
+    for (const c of credits(p)) {
+      if (!c.who) continue;
+      const k = `${c.team}\u0000${c.who}`;
+      if (!by.has(k)) {
+        by.set(k, { key: k, who: c.who, team: c.team, pa: 0, bf: 0, e: 0, sb: 0, cs: 0,
+          hit: null, run: null, fld: null, pit: null, runGame: null, batGames: new Set(), pitGames: new Set() });
+      }
+      const r = by.get(k);
+      const role = c.role === 'Pitcher' ? (c.runGame ? 'runGame' : 'pit')
+        : c.role === 'Fielder' ? 'fld' : c.role === 'Runner' ? 'run' : 'hit';
+      r[role] ??= part();
+      r[role].wpa += c.wpa;
+      r[role].runs += c.re24;
+      (role === 'pit' || role === 'runGame' ? r.pitGames : r.batGames).add(p.game);
+      if (c.role === 'Hitter') r.pa += 1;
+      if (c.role === 'Pitcher' && c.pa) r.bf += 1;
+      if (c.err) r.e += 1;
+      r.sb += c.sb || 0;
+      r.cs += c.cs || 0;
+    }
+  }
+  const sum = (...ps) => (ps.some(Boolean) ? ps.reduce((a, x) => ({ wpa: a.wpa + (x?.wpa ?? 0), runs: a.runs + (x?.runs ?? 0) }), part()) : null);
+  const out = new Map();
+  for (const [k, r] of by) {
+    const { batGames, pitGames, ...rest } = r;
+    out.set(k, { ...rest, bat: sum(r.hit, r.run, r.fld), pit: r.pit, runGame: r.runGame, pitNet: sum(r.pit, r.runGame),
+      batGames: batGames.size, pitGames: pitGames.size });
+  }
+  return out;
+}
+
+// The same totals added up over a set of players (a team's line in the tables).
+export function sumValues(list) {
+  const add = (a, b) => (a || b ? { wpa: (a?.wpa ?? 0) + (b?.wpa ?? 0), runs: (a?.runs ?? 0) + (b?.runs ?? 0) } : null);
+  const t = { pa: 0, bf: 0, e: 0, sb: 0, cs: 0, hit: null, run: null, fld: null, pit: null, runGame: null, bat: null, pitNet: null };
+  for (const r of list) {
+    for (const f of ['pa', 'bf', 'e', 'sb', 'cs']) t[f] += r[f];
+    for (const f of ['hit', 'run', 'fld', 'pit', 'runGame', 'bat', 'pitNet']) t[f] = add(t[f], r[f]);
+  }
+  return t;
 }
 
 // For each team in a game: the value of every play while it batted (its hitters, its runners and what
