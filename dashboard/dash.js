@@ -975,14 +975,16 @@ function board(b, rows, role, all) {
 
 function playRow(p, i) {
   const timed = p.video !== null && ui.tab === 'games';
-  const row = h(timed ? 'button' : 'div', {
+  // A div, not a button: its pitches can be buttons of their own. The ▶ is the keyboard's way in.
+  const row = h('div', {
     class: `play${p.isPa ? '' : ' between'}${timed ? ' timed' : ''}`,
     'data-i': i,
     'data-sec': timed ? p.video : null,
     title: timed ? 'Play it in the video' : null,
     onclick: timed ? () => seek(p.video, true) : null,
   },
-  h('span', { class: 't', 'aria-hidden': 'true', text: timed ? '▶' : '' }),
+  timed ? h('button', { class: 't', 'aria-label': `Play it in the video: ${p.isPa ? p.batter || 'Batter' : p.desc || p.code}`, text: '▶' })
+    : h('span', { class: 't', 'aria-hidden': 'true' }),
   h('span', { class: 'who' },
     h('strong', { text: p.isPa ? p.batter || 'Batter' : p.desc || p.code }),
     p.isPa ? h('span', { class: 'desc', text: p.desc }) : null,
@@ -992,14 +994,15 @@ function playRow(p, i) {
       'WPA ', h('span', { class: p.wp.wpa > 0.05 ? 'pos' : p.wp.wpa < -0.05 ? 'neg' : '', text: sgn(p.wp.wpa) }),
       ' · RE24 ', h('span', { class: p.wp.re24 > 0.005 ? 'pos' : p.wp.re24 < -0.005 ? 'neg' : '', text: sgn(p.wp.re24, 2) }),
       ` · leverage ${(p.wp.li ?? 0).toFixed(1)}`) : null),
-  pitchTiles(p.pitches));
+  pitchTiles(p.pitches, ui.tab === 'games' ? (q) => seek(q.video, true) : null));
   return row;
 }
 
 const LETTER = { ball: 'B', called_strike: 'C', swinging_strike: 'S', foul: 'F', in_play: 'X' };
 const RESULT_NAME = { ball: 'ball', called_strike: 'called strike', swinging_strike: 'swing and miss', foul: 'foul', in_play: 'in play' };
 
-function pitchTiles(pitches) {
+// onPitch(pitch): with it, a pitch that has a video time is a button that plays it.
+function pitchTiles(pitches, onPitch = null) {
   if (!pitches.length) return h('span', { class: 'tiles' });
   const hasMph = (p) => p.mph !== null && p.mph !== undefined;
   // With radar speeds, each tile gets its mph underneath; the at-bat's fastest in bold.
@@ -1007,10 +1010,14 @@ function pitchTiles(pitches) {
   const top = timed ? Math.max(...pitches.filter(hasMph).map((p) => p.mph)) : null;
   return h('span', { class: `tiles${timed ? ' with-mph' : ''}`, 'aria-label': `${pitches.length} pitches` },
     ...pitches.map((p) => {
-      const tile = h('span', {
-        class: `tile t-${p.type || 'x'}${p.result === 'ball' ? ' ball' : ''}${p.zone === 'OUT' && ['SWING', 'FOUL', 'IN_PLAY'].includes(p.action) ? ' chase' : ''}`,
-        title: [PITCH_TYPES[p.type] || p.type, p.zone === 'IN' ? 'in the zone' : p.zone === 'OUT' ? 'out of the zone' : '', RESULT_NAME[p.result]]
-          .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : '') + (hasMph(p) ? `, ${p.mph} mph` : ''),
+      const seekable = onPitch && p.video !== null && p.video !== undefined;
+      const title = [PITCH_TYPES[p.type] || p.type, p.zone === 'IN' ? 'in the zone' : p.zone === 'OUT' ? 'out of the zone' : '', RESULT_NAME[p.result]]
+        .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : '') + (hasMph(p) ? `, ${p.mph} mph` : '');
+      const tile = h(seekable ? 'button' : 'span', {
+        class: `tile t-${p.type || 'x'}${p.result === 'ball' ? ' ball' : ''}${p.zone === 'OUT' && ['SWING', 'FOUL', 'IN_PLAY'].includes(p.action) ? ' chase' : ''}${seekable ? ' seek' : ''}`,
+        title: seekable ? `${title}: play this pitch` : title,
+        'aria-label': seekable ? `Play this pitch: ${title}` : null,
+        onclick: seekable ? (e) => { e.stopPropagation(); onPitch(p); } : null,
         text: LETTER[p.result] || '·',
       });
       if (!timed) return tile;
@@ -1164,10 +1171,10 @@ function highlight(sec, scroll) {
 
 let clip = null; // { dialog, player }
 
-function watch(p) {
+function watch(p, at = p.video) {
   const game = model.games.find((g) => g.id === p.game);
   const id = videoId(game?.video);
-  if (!game || !id) { openGame(p); return; }
+  if (!game || !id || at === null) { openGame(p); return; }
   closeClip(true);
   remember({ pt: place(), y: window.scrollY }, false);
   remember({ pt: place(), y: window.scrollY, clip: true }, true);
@@ -1181,7 +1188,7 @@ function watch(p) {
         h('span', { class: 'muted small', text: `${fmtDate(game.date)} · ${game.title}` })),
       h('button', { class: 'icon clip-x', 'aria-label': 'Close', title: 'Close', onclick: () => closeClip(false), text: '✕' })),
     box,
-    p.pitches.length ? pitchTiles(p.pitches) : null,
+    p.pitches.length ? pitchTiles(p.pitches, (q) => { const pl = clip?.player; if (pl?.seekTo) { pl.seekTo(q.video, true); pl.playVideo(); } }) : null,
     h('div', { class: 'buttons' },
       h('button', { onclick: () => closeClip(false), text: 'Close' }),
       h('button', { class: 'primary', onclick: () => openGame(p, true), text: 'Open the game' })));
@@ -1196,12 +1203,12 @@ function watch(p) {
     mine.player = new window.YT.Player('clip-player', {
       host: 'https://www.youtube-nocookie.com',
       videoId: id,
-      playerVars: { rel: 0, playsinline: 1, autoplay: 1, start: Math.floor(p.video) },
+      playerVars: { rel: 0, playsinline: 1, autoplay: 1, start: Math.floor(at) },
       events: {
         onReady: () => {
           msg.hidden = true;
           const pl = mine.player;
-          pl.seekTo(p.video, true);
+          pl.seekTo(at, true);
           pl.playVideo();
         },
         onError: (e) => {
@@ -1583,8 +1590,8 @@ function seasonSoFar(role, cum, roster, person, team) {
   }
   return h('section', { id: batter ? 'hit-sofar' : 'pit-sofar' }, h('h2', {}, 'Season so far ', helpLink('help-wp', 'WPA and runs')),
     h('p', { class: 'muted small', text: batter
-      ? `Value added up game after game, in the scoresheet games, ${person ? `for ${person.name} (dots mark the games they played)` : `for all ${team} hitters`}: hitting and running, fielding, and the two combined. Above zero is better than average.`
-      : `Net pitching and running game value added up game after game, in the scoresheet games${person ? `, for ${person.name}; the faint lines are the other ${team} pitchers. Dots mark the games they pitched` : ` for all ${team} pitchers`}. Above zero is better than average.` }),
+      ? `Value added up game after game, in the scoresheet games, ${person ? `for ${person.name} (dots mark the games they played)` : `for all ${team} hitters`}: hitting and running, fielding, and the two combined. Above zero is better than average. Tap a game to see it${person ? ' in their plate appearances below' : ''}.`
+      : `Net pitching and running game value added up game after game, in the scoresheet games${person ? `, for ${person.name}; the faint lines are the other ${team} pitchers. Dots mark the games they pitched` : ` for all ${team} pitchers`}. Above zero is better than average. Tap a game to see it${person ? ' in the batters they faced below' : ''}.` }),
     box);
 }
 
@@ -1661,8 +1668,16 @@ function drawSoFar(el, f, cum, role, roster, person) {
       tipVal(sgn(main[k + 1], d), lines.length > 1 ? 'combined so far' : 'so far'),
       lines.length > 1 ? tipLine(lines.slice(1).map((l) => `${l.label} ${sgn(l.vals[k + 1], d)}`).join(' · ')) : null,
       !that ? tipLine("Didn't play") : tipLine(`That game ${sgn(that.net[f], d)}${lines.length > 1 ? ` (${split(that)})` : ''}`),
+      tipLine(person && g.players.has(person.key) ? 'Tap to see their plate appearances in it' : 'Tap to open the game', 'tip-v'),
     ] };
   }, off);
+  hit.style.cursor = 'pointer';
+  hit.addEventListener('click', (ev) => {
+    const r = svg.getBoundingClientRect();
+    const mx = ((ev.clientX - r.left) / r.width) * W;
+    const k = Math.min(n - 1, Math.max(0, Math.round(((mx - L - 8) / (W - L - R - 16)) * n) - 1));
+    showGame(cum[k].id);
+  });
   el.replaceChildren(svg);
 }
 
@@ -2121,6 +2136,19 @@ function paNote(p) {
   return label && p.desc.startsWith(`${label}; `) ? p.desc.slice(label.length + 2) : p.desc;
 }
 
+const paGameId = (game) => `pa-${game}`;
+
+// From a dot on the season chart: that game in the list of plate appearances at the bottom of the
+// page, or, when it isn't there (a whole team, or a game they didn't play), the game itself.
+function showGame(gameId) {
+  const el = document.getElementById(paGameId(gameId));
+  if (!el) { go({ tab: 'games', game: gameId, ...(ui.session === 'bp' ? { session: 'all' } : {}) }); return; }
+  el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('flash');
+}
+
 function paList(plays, role) {
   const batter = role === 'batter';
   const pas = plays.filter((p) => p.isPa || p.pitches.length);
@@ -2129,15 +2157,15 @@ function paList(plays, role) {
   const games = model.games.filter((g) => byGameMap.has(g.id));
   const timed = pas.filter((p) => p.video !== null).length;
   return h('section', {}, h('h2', { text: batter ? 'Plate appearances' : 'Batters faced' }),
-    timed ? h('p', { class: 'muted small', text: `${timed} of ${pas.length} have video: tap Watch to see it.` }) : null,
-    h('div', { class: 'pa-list' }, ...games.map((g) => h('div', { class: 'pa-game' },
+    timed ? h('p', { class: 'muted small', text: `${timed} of ${pas.length} have video: tap ▶ to see it${pas.some((p) => p.pitches.some((q) => q.video !== null)) ? ', or a pitch to see just that pitch' : ''}.` }) : null,
+    h('div', { class: 'pa-list' }, ...games.map((g) => h('div', { class: 'pa-game', id: paGameId(g.id) },
       h('div', { class: 'half' }, h('span', { text: `${fmtDate(g.date)} · ${g.title}` }), g.score ? h('span', { class: 'muted', text: `${g.score.away}–${g.score.home}` }) : null),
       ...byGameMap.get(g.id).map((p) => h('div', { class: 'pa' },
         h('span', { class: 'pa-inn muted small', text: halfName(p).replace('Bottom', 'Bot') }),
         h('span', { class: 'pa-main' },
           h('span', { class: 'pa-top' },
             h('strong', { text: p.isPa ? (OUTCOME_LABELS[p.outcome] || p.desc) : 'Not finished' }),
-            pitchTiles(p.pitches)),
+            pitchTiles(p.pitches, (q) => watch(p, q.video))),
           h('span', { class: 'pa-line', text: batter ? (p.pitcher ? `vs ${p.pitcher}` : '') : p.batter }),
           paNote(p) ? h('span', { class: 'pa-line muted', text: paNote(p) }) : null),
         p.video !== null ? h('button', { class: 'watch', title: 'Watch it in the game video', 'aria-label': 'Watch it in the game video', onclick: () => watch(p), text: '▶' }) : h('span', { class: 'watch-none' })))))));

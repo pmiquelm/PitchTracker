@@ -4,7 +4,7 @@
 // a worked example. Keep it in step with the code it describes (model.js, winprob.js, adjust.js,
 // leaders.js); the few numbers that can drift are passed in. { table: { head, rows } } is a small
 // table of text, and { model: 're' | 'rates' } the run model's full tables, drawn by dash.js.
-import { AUTO_VIDEO_LEAD_SECONDS, SPEED_BAND } from './model.js';
+import { AUTO_VIDEO_LEAD_SECONDS, LIVE_PITCH_GAP_SECONDS, SPEED_BAND } from './model.js';
 
 // Worked examples from the fitted run model (winprob.js model(): we, re, swing) and the average
 // swing of a plate appearance (leverage 1). Every number on the page is this league's. Situations
@@ -133,7 +133,7 @@ function wpSection(innings, ex) {
     { h: 'Team totals' },
     { p: 'Every play\'s value split by who it went to. While a team bats: its hitters, its runners, and what the other team gave away (errors, passed balls, wild pitches, balks), adding up to its batting. While it fields: its pitchers and its fielders, adding up to its fielding, which equals the other team\'s batting with the sign flipped. Each also in runs (RE24).' },
     { h: 'Season totals' },
-    { p: 'The Hitters and Pitchers pages add the same credits up over every scoresheet game in the selection (games recorded only in the app have none, so "Scoresheet G" can be fewer than a player\'s games). Each part is in the tables both as WPA and in runs (RE24). The Leaders tab ranks them too. "Season so far" draws WPA and runs added up game after game: a line climbing means games better than an average player would have had, falling worse. For hitters it has three lines: hitting and running, fielding, and the two combined (net). For pitchers it is the net, and for one pitcher the team\'s other pitchers are drawn faintly behind.' },
+    { p: 'The Hitters and Pitchers pages add the same credits up over every scoresheet game in the selection (games recorded only in the app have none, so "Scoresheet G" can be fewer than a player\'s games). Each part is in the tables both as WPA and in runs (RE24). The Leaders tab ranks them too. "Season so far" draws WPA and runs added up game after game: a line climbing means games better than an average player would have had, falling worse. For hitters it has three lines: hitting and running, fielding, and the two combined (net). For pitchers it is the net, and for one pitcher the team\'s other pitchers are drawn faintly behind. Tap a game on it to go to that game in the player\'s plate appearances at the bottom of the page (for the whole team, or a game they didn\'t play, to the game itself).' },
     { dl: [
       ['Hitters', 'Hitting (plate appearances), running (steals, caught stealing and pickoffs, with SB and CS/PK counted) and fielding (errors, passed balls, and the catcher\'s or fielder\'s half of the running game), adding up to net WPA and net runs. A pinch runner or a defensive substitute who never batted is listed too.'],
       ['Errors for hitters', 'Reaching on an error counts as the out it should have been: the hitter gets no credit for the other team\'s mistake. The difference shows against the fielder, in their fielding column and their error count.'],
@@ -291,6 +291,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       title: 'Video',
       blocks: [
         { p: 'Where a game has a video and its plays have times, ▶ plays the moment. "Follow the video" highlights the play being shown as the video runs. Tap a point on the win probability chart to jump the video there.' },
+        { p: `In games scored live (the pitches tapped in as they were thrown, at the field or from the video as it played), each pitch square is a button too: it plays that pitch. A pitch's time is its play's time, moved on by how long after the at-bat's first pitch it was recorded, so it is as close as the play's time and the scorer's taps. A game whose pitches were typed in afterwards (its pitches within an at-bat usually less than ${LIVE_PITCH_GAP_SECONDS} seconds apart) gets no pitch times; neither does a play with no time.` },
         { p: `A game or live BP session streamed with BaseballCam, with the camera code from the app and the live score on, links its video by itself, with the moment the video starts. A play nobody has stamped by hand then starts ${AUTO_VIDEO_LEAD_SECONDS} seconds before the scorer recorded its first pitch (or, with no pitch, its result). Those times are only as close as the scorer's taps, usually within a few seconds; a stamp from the sheet's Video timestamps window always wins. Plays between pitches (a steal, a pickoff) get no worked-out time. When a game's scoresheet is added, its plate appearances are paired with the app's in order within each half-inning; where the app has a different number of them, the pairs stop getting times from the first one whose batter's name doesn't match, rather than showing another batter's moment. If every time in a game is early or late by the same amount, the sheet's Videos tab has an adjust_seconds column for that game (positive: later in the video).` },
       ],
     },
