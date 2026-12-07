@@ -1554,22 +1554,30 @@ function drawTrend(el, m, rows, teamRows, overall) {
   el.replaceChildren(svg);
 }
 
-// Win probability and runs added, added up game after game: the player picked (teammates faint
-// behind), or the whole team.
+// Win probability and runs added, added up game after game, for the player picked or the whole
+// team. Hitters: combined, hitting (with running) and fielding, three lines. Pitchers: their net,
+// with the other pitchers of the team faint behind.
+const SOFAR_LINES = { batter: [['net', 'Combined', ''], ['batting', 'Hitting & running', 's-a'], ['fielding', 'Fielding', 's-b']] };
 function seasonSoFar(role, cum, roster, person, team) {
   const batter = role === 'batter';
   const box = h('div', { class: 'trends' });
-  const last = cum[cum.length - 1];
-  const now = person ? last.totals.get(person.key) : last.team.total;
+  const end = cum[cum.length - 1];
+  const now = person ? end.totals.get(person.key) : end.team.total;
   for (const [f, title] of [['wpa', 'Win probability added'], ['runs', 'Runs added (RE24)']]) {
     const d = f === 'wpa' ? 1 : 2;
     const chart = h('div', { class: 'chart-box' });
+    const lines = SOFAR_LINES[role];
     box.append(h('div', { class: 'trend' }, h('h3', { text: title }),
-      h('p', { class: 'muted small' }, 'So far ', h('strong', { text: now ? sgn(now[f], d) : '–' }), ` (${plural(cum.length, 'scoresheet game')})`), chart));
+      h('p', { class: 'muted small' }, `So far${lines ? ', combined' : ''} `, h('strong', { text: now ? sgn(now.net[f], d) : '–' }), ` (${plural(cum.length, 'scoresheet game')})`),
+      lines ? h('div', { class: 'key' }, ...lines.map(([k, label, cls]) => h('span', { class: 'key-i' },
+        h('span', { class: `swatch ${cls || 's-net'}` }), `${label}${now ? ` ${sgn(now[k][f], d)}` : ''}`))) : null,
+      chart));
     later(() => drawSoFar(chart, f, cum, role, roster, person));
   }
   return h('section', { id: batter ? 'hit-sofar' : 'pit-sofar' }, h('h2', {}, 'Season so far ', helpLink('help-wp', 'WPA and runs')),
-    h('p', { class: 'muted small', text: `Net ${batter ? 'hitting, running and fielding' : 'pitching and running game'} value added up game after game, in the scoresheet games${person ? `, for ${person.name}; the faint lines are the other ${team} ${batter ? 'hitters' : 'pitchers'}. Dots mark the games they played` : ` for all ${team} ${batter ? 'hitters' : 'pitchers'}`}. Above zero is better than an average ${batter ? 'hitter' : 'pitcher'} would have done.` }),
+    h('p', { class: 'muted small', text: batter
+      ? `Value added up game after game, in the scoresheet games, ${person ? `for ${person.name} (dots mark the games they played)` : `for all ${team} hitters`}: hitting and running, fielding, and the two combined. Above zero is better than average.`
+      : `Net pitching and running game value added up game after game, in the scoresheet games${person ? `, for ${person.name}; the faint lines are the other ${team} pitchers. Dots mark the games they pitched` : ` for all ${team} pitchers`}. Above zero is better than average.` }),
     box);
 }
 
@@ -1582,10 +1590,13 @@ function drawSoFar(el, f, cum, role, roster, person) {
   const T = 14;
   const B = 22;
   // Slot 0 is the start of the season (zero); slot k the total after game k.
-  const series = (key) => [0, ...cum.map((g) => (key ? g.totals.get(key)?.[f] ?? 0 : g.team.total[f]))];
-  const main = series(person ? person.key : null);
-  const mates = person ? roster.filter((p) => p.key !== person.key && cum[cum.length - 1].totals.has(p.key)).map((p) => series(p.key)) : [];
-  const all = [main, ...mates].flat();
+  const series = (key, part) => [0, ...cum.map((g) => (key ? g.totals.get(key)?.[part][f] ?? 0 : g.team.total[part][f]))];
+  const who = person ? person.key : null;
+  const lines = (SOFAR_LINES[role] || [['net', 'Net', '']]).map(([part, label, cls]) => ({ part, label, cls, vals: series(who, part) }));
+  const main = lines[0].vals;
+  const mates = person && !SOFAR_LINES[role]
+    ? roster.filter((p) => p.key !== person.key && cum[cum.length - 1].totals.has(p.key)).map((p) => series(p.key, 'net')) : [];
+  const all = [...lines.map((l) => l.vals), ...mates].flat();
   let lo = Math.min(0, ...all);
   let hi = Math.max(0, ...all);
   if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
@@ -1596,7 +1607,7 @@ function drawSoFar(el, f, cum, role, roster, person) {
   const x = (i) => L + 8 + (i / n) * (W - L - R - 16);
   const y = (v) => T + (1 - (v - yLo) / (yHi - yLo)) * (H - T - B);
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img',
-    'aria-label': `${f === 'wpa' ? 'Win probability' : 'Runs'} added so far, game by game: ${sgn(main[n], d)} after ${plural(n, 'game')}` });
+    'aria-label': `${f === 'wpa' ? 'Win probability' : 'Runs'} added so far, game by game: ${lines.map((l) => `${l.label} ${sgn(l.vals[n], d)}`).join(', ')} after ${plural(n, 'game')}` });
   for (const v of [lo, 0, hi].filter((v, i, a) => a.indexOf(v) === i)) {
     svg.append(s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? 'ref' : 'grid' }));
     const t = s('text', { x: L - 6, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' });
@@ -1614,6 +1625,7 @@ function drawSoFar(el, f, cum, role, roster, person) {
   });
   const path = (vs, cls) => svg.append(s('path', { d: vs.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(''), class: cls }));
   for (const m of mates) path(m, 'line mate');
+  for (const l of lines.slice(1).reverse()) path(l.vals, `line ${l.cls}`);
   path(main, 'line');
   const played = (g) => !person || g.players.has(person.key);
   const dots = cum.map((g, k) => {
@@ -1628,7 +1640,6 @@ function drawSoFar(el, f, cum, role, roster, person) {
   svg.append(hit);
   let hot = null;
   const off = () => { hot?.classList.remove('hot'); hot = null; guide.setAttribute('visibility', 'hidden'); };
-  const batter = role === 'batter';
   hoverTip(hit, (ev) => {
     const r = svg.getBoundingClientRect();
     const mx = ((ev.clientX - r.left) / r.width) * W;
@@ -1636,13 +1647,13 @@ function drawSoFar(el, f, cum, role, roster, person) {
     const g = cum[k];
     if (hot !== dots[k]) { off(); hot = dots[k]; hot?.classList.add('hot'); }
     guide.setAttribute('x1', x(k + 1)); guide.setAttribute('x2', x(k + 1)); guide.setAttribute('visibility', 'visible');
-    const mine = person ? g.players.get(person.key) : null;
-    const parts = mine ? (batter ? [['hitting', mine.parts.hit], ['running', mine.parts.run], ['fielding', mine.parts.fld]]
-      : [['pitching', mine.parts.pit], ['running game', mine.parts.runGame]]).filter(([, v]) => v).map(([l, v]) => `${l} ${sgn(v[f], d)}`).join(' · ') : '';
+    const that = person ? g.players.get(person.key) : g.team.game;
+    const split = (v) => lines.slice(1).map((l) => `${l.label.toLowerCase()} ${sgn(v[l.part][f], d)}`).join(' · ');
     return { key: k, lines: [
       tipHead(`${g.label} · ${g.title}`),
-      tipVal(sgn(main[k + 1], d), 'so far'),
-      person && !mine ? tipLine("Didn't play") : tipLine(`That game ${sgn((mine ? mine.game : g.team.game)[f], d)}${parts ? ` (${parts})` : ''}`),
+      tipVal(sgn(main[k + 1], d), lines.length > 1 ? 'combined so far' : 'so far'),
+      lines.length > 1 ? tipLine(lines.slice(1).map((l) => `${l.label} ${sgn(l.vals[k + 1], d)}`).join(' · ')) : null,
+      !that ? tipLine("Didn't play") : tipLine(`That game ${sgn(that.net[f], d)}${lines.length > 1 ? ` (${split(that)})` : ''}`),
     ] };
   }, off);
   el.replaceChildren(svg);
