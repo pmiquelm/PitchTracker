@@ -523,6 +523,11 @@ function redraw() {
   for (const fn of drawQueue) fn();
   document.querySelectorAll('main table.stats, main table.lb-t').forEach(sortable);
   document.querySelectorAll('.scroll > table.stats:not(.help-t)').forEach(freezeNames);
+  if (keepScroll) {
+    const el = document.querySelector(`.scroll[data-sort-key="${keepScroll.key}"]`);
+    if (el) el.scrollLeft = keepScroll.x;
+    keepScroll = null;
+  }
 }
 
 // ---------- any table: sort on a click on its heading ----------
@@ -1380,8 +1385,7 @@ function renderPeople(main, plays, role) {
 
   // Within the team
   main.append(compareSection(role, roster, teamLine, person, adj, team));
-  main.append(peopleTable(role, roster, teamLine, person, vals, teamWp));
-  main.append(adjustedTable(role, roster, person, adj, team));
+  main.append(peopleTable(role, roster, teamLine, person, vals, teamWp, adj, team));
 
   if (person) {
     const counts = outcomeCounts(person.plays);
@@ -1774,7 +1778,7 @@ function drawCompare(el, m, rows, teamV, person, role, adjusted = false) {
 }
 
 // Every player in the team, every number, sortable. Faded rates rest on fewer than 5.
-function peopleTable(role, roster, teamLine, person, vals, teamWp) {
+function peopleTable(role, roster, teamLine, person, vals, teamWp, adj, team) {
   const batter = role === 'batter';
   const M = (id) => metricOf(role, id);
   const rate = (m) => ({ label: m.label, get: m.get, fmt: (v) => fmtMetric(m, v), thin: (s) => m.den(s) < 5 });
@@ -1791,7 +1795,9 @@ function peopleTable(role, roster, teamLine, person, vals, teamWp) {
     n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
     wn('Scoresheet G', (x) => x.games ?? x.batGames), w('Hitting WPA', (x) => x.hit?.wpa), w('Running WPA', (x) => x.run?.wpa),
     wn('SB', (x) => x.sb), wn('CS/PK', (x) => x.cs), w('Fielding WPA', (x) => x.fld?.wpa), wn('E', (x) => x.e),
-    w('Net WPA', (x) => x.bat?.wpa), w('Net runs', (x) => x.bat?.runs, 2),
+    w('Net WPA', (x) => x.bat?.wpa),
+    w('Hitting runs', (x) => x.hit?.runs, 2), w('Running runs', (x) => x.run?.runs, 2), w('Fielding runs', (x) => x.fld?.runs, 2),
+    w('Net runs', (x) => x.bat?.runs, 2),
   ] : [
     n('G', (s) => s.games), n('BF', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches),
     { label: 'Pitches / BF', get: (s) => s.perPa, fmt: (v) => (v === null ? '–' : v.toFixed(1)) },
@@ -1802,9 +1808,18 @@ function peopleTable(role, roster, teamLine, person, vals, teamWp) {
     rate(M('k')), rate(M('bb')), n('K', (s) => s.k), n('BB', (s) => s.bb), n('H', (s) => s.h), rate(M('avg')),
     n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
     wn('Scoresheet G', (x) => x.games ?? x.pitGames), w('Pitching WPA', (x) => x.pit?.wpa), w('Running game WPA', (x) => x.runGame?.wpa),
-    w('Net WPA', (x) => x.pitNet?.wpa), w('Net runs', (x) => x.pitNet?.runs, 2),
+    w('Net WPA', (x) => x.pitNet?.wpa),
+    w('Pitching runs', (x) => x.pit?.runs, 2), w('Running game runs', (x) => x.runGame?.runs, 2), w('Net runs', (x) => x.pitNet?.runs, 2),
   ];
-  return h('section', { id: batter ? 'batters' : 'pitchers-table' }, h('h2', { text: batter ? 'Hitters' : 'Pitchers' }),
+  // "Adjust for opponents" (the same setting as the compare chart's) shows the adjusted rates instead.
+  const adjusted = adjustedTable(role, roster, person, adj, team);
+  const on = !!adjusted && ui.adjust;
+  const toggle = h('label', { class: `adj-toggle${adjusted ? '' : ' off'}` },
+    h('input', { type: 'checkbox', checked: on, disabled: !adjusted, onchange: (e) => { ui.adjust = e.target.checked; savePrefs(); render(); } }),
+    ' Adjust for opponents', adjusted ? null : h('span', { class: 'muted', text: ' (nothing to adjust yet)' }), helpLink('help-adjusted', 'the adjustment'));
+  const head = h('h2', { text: batter ? 'Hitters' : 'Pitchers' });
+  if (on) return h('section', { id: batter ? 'batters' : 'pitchers-table' }, head, toggle, ...adjusted);
+  return h('section', { id: batter ? 'batters' : 'pitchers-table' }, head, toggle,
     h('p', { class: 'muted small' }, 'Tap a column to sort, or a name to open that player. Faded rates rest on fewer than 5 chances. ',
       `The win probability (WPA) and runs columns at the end come from the scoresheet games only${batter ? '; errors count as the out for the hitter and against the fielder' : '; errors behind the pitcher count against the fielder'}. `,
       helpLink('help-wp', 'WPA and runs')),
@@ -1816,7 +1831,9 @@ function peopleTable(role, roster, teamLine, person, vals, teamWp) {
 }
 
 // Each adjusted rate for every player in the team: against average opponents, and how much the
-// opponents they faced moved it (points against the league).
+// opponents they faced moved it (points against the league). The note, the league line and the
+// table, shown in place of the players' table when "Adjust for opponents" is on; null when there
+// is nothing to adjust.
 function adjustedTable(role, roster, person, adj, team) {
   const batter = role === 'batter';
   const ms = METRICS[role].filter((m) => ADJUSTED[m.id] && adj[m.id]);
@@ -1828,18 +1845,21 @@ function adjustedTable(role, roster, person, adj, team) {
   }
   const lineOf = (p) => Object.fromEntries(ms.map((m) => [m.id, adjOf(adj, role, m, p, team)]));
   const league = ms.map((m) => `${m.label} ${fmtMetric(m, adj[m.id].league)}`).join(' · ');
-  return h('section', { id: batter ? 'hit-adjusted' : 'pit-adjusted' }, h('h2', {}, 'Against average opponents ', helpLink('help-adjusted', 'the adjustment')),
+  return [
     h('p', { class: 'muted small', text: `Each rate as it would be against an average ${batter ? 'pitcher and defense' : 'lineup'}, from every game in the sheet fitted together, so the ${batter ? 'pitchers' : 'hitters'} faced are judged by what they did against everyone else. A player with few chances is pulled toward the team. "opp." is how much the opponents faced pushed the rate, in points against the league: for a ${batter ? "hitter's K %, +3 means pitchers who strike out 3 points more than average" : "pitcher's K %, +3 means lineups that strike out 3 points more than average"}. The more teams' games are in the sheet, the more this can be trusted.` }),
     h('p', { class: 'muted small', text: `League: ${league}.` }),
     sortTable({
       sortKey: batter ? 'hitAdjSort' : 'pitAdjSort', defaultCol: ms[0].label, nameHead: batter ? 'Hitter' : 'Pitcher', cols,
       rows: roster.map((p) => ({ key: p.key, name: p.name, line: lineOf(p), sel: !!person && p.key === person.key, open: () => openPerson(role, p) })),
       foot: { name: 'Whole team', line: Object.fromEntries(ms.map((m) => [m.id, adjOf(adj, role, m, null, team)])) },
-    }));
+    }),
+  ];
 }
 
 // A table of players and numbers that sorts on any column (state in ui[sortKey]). Each row:
 // { key, name, line, team?, sel?, open? }; `teamCol` adds a team column; `foot` a totals row.
+// A column tap draws the page again: where the table was scrolled to is kept for the new one.
+let keepScroll = null;
 function sortTable({ sortKey, defaultCol, nameHead, cols, rows, foot, teamCol = false }) {
   const sort = ui[sortKey] && (ui[sortKey].col === 'name' || cols.some((c) => c.label === ui[sortKey].col)) ? ui[sortKey] : { col: defaultCol, dir: -1 };
   const col = cols.find((c) => c.label === sort.col) || cols.find((c) => c.label === defaultCol);
@@ -1854,12 +1874,16 @@ function sortTable({ sortKey, defaultCol, nameHead, cols, rows, foot, teamCol = 
   const head = (label, id) => h('th', {
     class: `sort${sort.col === id ? (sort.dir > 0 ? ' asc' : ' desc') : ''}`, tabindex: 0, role: 'button',
     'aria-sort': sort.col === id ? (sort.dir > 0 ? 'ascending' : 'descending') : null,
-    onclick: () => { ui[sortKey] = { col: id, dir: sort.col === id ? -sort.dir : id === 'name' ? 1 : -1 }; render(); },
+    onclick: (e) => {
+      keepScroll = { key: sortKey, x: e.currentTarget.closest('.scroll')?.scrollLeft ?? 0 };
+      ui[sortKey] = { col: id, dir: sort.col === id ? -sort.dir : id === 'name' ? 1 : -1 };
+      render();
+    },
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
     text: label,
   });
   const cell = (c, l) => { const v = c.get(l); return h('td', { class: c.thin && c.thin(l) ? 'faint' : '', text: c.fmt(v ?? null) }); };
-  return h('div', { class: 'scroll' }, h('table', { class: 'stats' },
+  return h('div', { class: 'scroll', 'data-sort-key': sortKey }, h('table', { class: 'stats' },
     h('thead', {}, h('tr', {}, head(nameHead, 'name'), teamCol ? h('th', { text: 'Team' }) : null, ...cols.map((c) => head(c.label, c.label)))),
     h('tbody', {}, ...sorted.map((r) => h('tr', { class: r.sel ? 'sel' : '' },
       h('th', {}, r.open ? h('button', { class: 'link', onclick: r.open, text: r.name }) : r.name),
