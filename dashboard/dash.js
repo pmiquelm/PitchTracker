@@ -992,13 +992,22 @@ const RESULT_NAME = { ball: 'ball', called_strike: 'called strike', swinging_str
 
 function pitchTiles(pitches) {
   if (!pitches.length) return h('span', { class: 'tiles' });
-  return h('span', { class: 'tiles', 'aria-label': `${pitches.length} pitches` },
-    ...pitches.map((p) => h('span', {
-      class: `tile t-${p.type || 'x'}${p.result === 'ball' ? ' ball' : ''}${p.zone === 'OUT' && ['SWING', 'FOUL', 'IN_PLAY'].includes(p.action) ? ' chase' : ''}`,
-      title: [PITCH_TYPES[p.type] || p.type, p.zone === 'IN' ? 'in the zone' : p.zone === 'OUT' ? 'out of the zone' : '', RESULT_NAME[p.result]]
-        .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : '') + (p.mph !== null && p.mph !== undefined ? `, ${p.mph} mph` : ''),
-      text: LETTER[p.result] || '·',
-    })));
+  const hasMph = (p) => p.mph !== null && p.mph !== undefined;
+  // With radar speeds, each tile gets its mph underneath; the at-bat's fastest in bold.
+  const timed = pitches.some(hasMph);
+  const top = timed ? Math.max(...pitches.filter(hasMph).map((p) => p.mph)) : null;
+  return h('span', { class: `tiles${timed ? ' with-mph' : ''}`, 'aria-label': `${pitches.length} pitches` },
+    ...pitches.map((p) => {
+      const tile = h('span', {
+        class: `tile t-${p.type || 'x'}${p.result === 'ball' ? ' ball' : ''}${p.zone === 'OUT' && ['SWING', 'FOUL', 'IN_PLAY'].includes(p.action) ? ' chase' : ''}`,
+        title: [PITCH_TYPES[p.type] || p.type, p.zone === 'IN' ? 'in the zone' : p.zone === 'OUT' ? 'out of the zone' : '', RESULT_NAME[p.result]]
+          .filter(Boolean).join(', ') + (p.balls !== null ? ` (${p.balls}-${p.strikes})` : '') + (hasMph(p) ? `, ${p.mph} mph` : ''),
+        text: LETTER[p.result] || '·',
+      });
+      if (!timed) return tile;
+      return h('span', { class: 'tcol' }, tile,
+        h('span', { class: `mph-cap${p.mph === top ? ' top' : ''}`, 'aria-hidden': 'true', text: hasMph(p) ? String(Math.round(p.mph)) : '' }));
+    }));
 }
 
 function pitchKey(visible = false) {
