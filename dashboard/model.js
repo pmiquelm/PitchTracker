@@ -7,7 +7,7 @@
 // takes its plate appearances from the PlateAppearances tab and its pitches from Pitches.
 
 import { gameDate, gameNumber, PA_RESULTS } from '../js/game.js';
-import { rates as wpRates, model as wpModel, valuePlays, reTable } from './winprob.js';
+import { rates as wpRates, model as wpModel, valuePlays, reTable, seasonValues, sumValues } from './winprob.js';
 
 export const NO_TEAM = 'No team entered';
 
@@ -651,6 +651,36 @@ export function byGame(plays, games) {
 }
 
 // Swing rate and pitch mix in each ball-strike count.
+// Win probability and runs added over the season, game by game in date order (scoresheet games
+// only), for the hitters (role 'batter') or pitchers of `team`. Each game: the team's total and
+// each player's (by key, as in players()) for that game and so far. A player's running total
+// carries over the games they missed, where they have no entry in `players`.
+export function cumulativeValues(plays, games, team, role) {
+  const batter = role === 'batter';
+  const side = (r) => (r ? (batter ? r.bat : r.pitNet) : null);
+  const by = groupBy(plays.filter((p) => p.wp && (p.team === team || p.opp === team)), (p) => p.game);
+  const sofar = new Map();
+  const teamSoFar = { wpa: 0, runs: 0 };
+  const plus = (a, b) => ({ wpa: a.wpa + b.wpa, runs: a.runs + b.runs });
+  return games.slice().sort((a, b) => compareGames(b, a)).filter((g) => by.has(g.id)).map((g) => {
+    const vals = [...seasonValues(by.get(g.id)).values()].filter((r) => r.team === team && side(r));
+    const players = new Map();
+    for (const r of vals) {
+      const v = side(r);
+      sofar.set(r.key, plus(sofar.get(r.key) || { wpa: 0, runs: 0 }, v));
+      players.set(r.key, { game: v, parts: r });
+    }
+    const t = side(sumValues(vals)) || { wpa: 0, runs: 0 };
+    Object.assign(teamSoFar, plus(teamSoFar, t));
+    return {
+      id: g.id, title: g.title, label: g.date ? g.date.slice(5).replace('-', '/') + (g.number ? ` G${g.number}` : '') : g.title,
+      team: { game: t, total: { ...teamSoFar } },
+      players, // key → { game, parts }: that game's value, and its parts (seasonValues() of the game)
+      totals: new Map([...sofar].map(([k, v]) => [k, { ...v }])), // key → so far
+    };
+  });
+}
+
 export function countGrid(pitches) {
   const cells = [];
   for (let b = 0; b <= 3; b++) {

@@ -11,7 +11,7 @@ import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, 
 import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
-  battedBalls, DATA_KEYS,
+  battedBalls, DATA_KEYS, cumulativeValues,
   speeds, speedByGame, SPEED_BAND,
 } from './model.js';
 import { gamePlayers, gameTeams, seasonValues, sumValues, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
@@ -1375,6 +1375,9 @@ function renderPeople(main, plays, role) {
     h('p', { class: 'muted small', text: `Each game in date order${person ? `, for ${person.name}; the grey line is the whole team` : ' for the whole team'}. Bigger dots rest on more chances; hollow ones on fewer than 5. The dashed line is the rate over all the games.` }),
     trends(trendMetrics, byGame(subject, model.games), person ? byGame(teamPlays, model.games) : null, s)));
 
+  const cum = cumulativeValues(plays, model.games, team, role);
+  if (cum.length) main.append(seasonSoFar(role, cum, roster, person, team));
+
   // Within the team
   main.append(compareSection(role, roster, teamLine, person, adj, team));
   main.append(peopleTable(role, roster, teamLine, person, vals, teamWp));
@@ -1548,6 +1551,100 @@ function drawTrend(el, m, rows, teamRows, overall) {
       ] };
     }, off);
   }
+  el.replaceChildren(svg);
+}
+
+// Win probability and runs added, added up game after game: the player picked (teammates faint
+// behind), or the whole team.
+function seasonSoFar(role, cum, roster, person, team) {
+  const batter = role === 'batter';
+  const box = h('div', { class: 'trends' });
+  const last = cum[cum.length - 1];
+  const now = person ? last.totals.get(person.key) : last.team.total;
+  for (const [f, title] of [['wpa', 'Win probability added'], ['runs', 'Runs added (RE24)']]) {
+    const d = f === 'wpa' ? 1 : 2;
+    const chart = h('div', { class: 'chart-box' });
+    box.append(h('div', { class: 'trend' }, h('h3', { text: title }),
+      h('p', { class: 'muted small' }, 'So far ', h('strong', { text: now ? sgn(now[f], d) : '–' }), ` (${plural(cum.length, 'scoresheet game')})`), chart));
+    later(() => drawSoFar(chart, f, cum, role, roster, person));
+  }
+  return h('section', { id: batter ? 'hit-sofar' : 'pit-sofar' }, h('h2', {}, 'Season so far ', helpLink('help-wp', 'WPA and runs')),
+    h('p', { class: 'muted small', text: `Net ${batter ? 'hitting, running and fielding' : 'pitching and running game'} value added up game after game, in the scoresheet games${person ? `, for ${person.name}; the faint lines are the other ${team} ${batter ? 'hitters' : 'pitchers'}. Dots mark the games they played` : ` for all ${team} ${batter ? 'hitters' : 'pitchers'}`}. Above zero is better than an average ${batter ? 'hitter' : 'pitcher'} would have done.` }),
+    box);
+}
+
+function drawSoFar(el, f, cum, role, roster, person) {
+  const d = f === 'wpa' ? 1 : 2;
+  const W = Math.max(220, el.clientWidth);
+  const H = 150;
+  const L = 40;
+  const R = 12;
+  const T = 14;
+  const B = 22;
+  // Slot 0 is the start of the season (zero); slot k the total after game k.
+  const series = (key) => [0, ...cum.map((g) => (key ? g.totals.get(key)?.[f] ?? 0 : g.team.total[f]))];
+  const main = series(person ? person.key : null);
+  const mates = person ? roster.filter((p) => p.key !== person.key && cum[cum.length - 1].totals.has(p.key)).map((p) => series(p.key)) : [];
+  const all = [main, ...mates].flat();
+  let lo = Math.min(0, ...all);
+  let hi = Math.max(0, ...all);
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08;
+  const yLo = lo - pad;
+  const yHi = hi + pad;
+  const n = cum.length;
+  const x = (i) => L + 8 + (i / n) * (W - L - R - 16);
+  const y = (v) => T + (1 - (v - yLo) / (yHi - yLo)) * (H - T - B);
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img',
+    'aria-label': `${f === 'wpa' ? 'Win probability' : 'Runs'} added so far, game by game: ${sgn(main[n], d)} after ${plural(n, 'game')}` });
+  for (const v of [lo, 0, hi].filter((v, i, a) => a.indexOf(v) === i)) {
+    svg.append(s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? 'ref' : 'grid' }));
+    const t = s('text', { x: L - 6, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' });
+    t.textContent = v === 0 ? '0' : sgn(v, f === 'wpa' ? 0 : 1);
+    svg.append(t);
+  }
+  const maxLabels = Math.max(2, Math.floor((W - L - R) / 48));
+  const step = Math.ceil(n / maxLabels);
+  cum.forEach((g, k) => {
+    if (k % step && k !== n - 1) return;
+    if (k !== n - 1 && n - 1 - k < step && k) return;
+    const t = s('text', { x: x(k + 1), y: H - 6, class: 'axis', 'text-anchor': n === 1 ? 'middle' : k === n - 1 ? 'end' : 'middle' });
+    t.textContent = g.label;
+    svg.append(t);
+  });
+  const path = (vs, cls) => svg.append(s('path', { d: vs.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(''), class: cls }));
+  for (const m of mates) path(m, 'line mate');
+  path(main, 'line');
+  const played = (g) => !person || g.players.has(person.key);
+  const dots = cum.map((g, k) => {
+    if (!played(g)) return null;
+    const c = s('circle', { cx: x(k + 1), cy: y(main[k + 1]), r: 3.5, class: 'pt' });
+    svg.append(c);
+    return c;
+  });
+  const guide = s('line', { y1: T, y2: H - B, class: 'guide', visibility: 'hidden' });
+  svg.append(guide);
+  const hit = s('rect', { x: L, y: 0, width: W - L, height: H, fill: 'transparent' });
+  svg.append(hit);
+  let hot = null;
+  const off = () => { hot?.classList.remove('hot'); hot = null; guide.setAttribute('visibility', 'hidden'); };
+  const batter = role === 'batter';
+  hoverTip(hit, (ev) => {
+    const r = svg.getBoundingClientRect();
+    const mx = ((ev.clientX - r.left) / r.width) * W;
+    const k = Math.min(n - 1, Math.max(0, Math.round(((mx - L - 8) / (W - L - R - 16)) * n) - 1));
+    const g = cum[k];
+    if (hot !== dots[k]) { off(); hot = dots[k]; hot?.classList.add('hot'); }
+    guide.setAttribute('x1', x(k + 1)); guide.setAttribute('x2', x(k + 1)); guide.setAttribute('visibility', 'visible');
+    const mine = person ? g.players.get(person.key) : null;
+    const parts = mine ? (batter ? [['hitting', mine.parts.hit], ['running', mine.parts.run], ['fielding', mine.parts.fld]]
+      : [['pitching', mine.parts.pit], ['running game', mine.parts.runGame]]).filter(([, v]) => v).map(([l, v]) => `${l} ${sgn(v[f], d)}`).join(' · ') : '';
+    return { key: k, lines: [
+      tipHead(`${g.label} · ${g.title}`),
+      tipVal(sgn(main[k + 1], d), 'so far'),
+      person && !mine ? tipLine("Didn't play") : tipLine(`That game ${sgn((mine ? mine.game : g.team.game)[f], d)}${parts ? ` (${parts})` : ''}`),
+    ] };
+  }, off);
   el.replaceChildren(svg);
 }
 

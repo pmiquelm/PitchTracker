@@ -133,7 +133,7 @@ function wpSection(innings, ex) {
     { h: 'Team totals' },
     { p: 'Every play\'s value split by who it went to. While a team bats: its hitters, its runners, and what the other team gave away (errors, passed balls, wild pitches, balks), adding up to its batting. While it fields: its pitchers and its fielders, adding up to its fielding, which equals the other team\'s batting with the sign flipped. Each also in runs (RE24).' },
     { h: 'Season totals' },
-    { p: 'The Hitters and Pitchers pages add the same credits up over every scoresheet game in the selection (games recorded only in the app have none, so "Scoresheet G" can be fewer than a player\'s games). The Leaders tab ranks them too.' },
+    { p: 'The Hitters and Pitchers pages add the same credits up over every scoresheet game in the selection (games recorded only in the app have none, so "Scoresheet G" can be fewer than a player\'s games). The Leaders tab ranks them too. "Season so far" draws the net WPA and net runs added up game after game: a line climbing means games better than an average player would have had, falling worse; for one player the other players of the team are drawn faintly behind.' },
     { dl: [
       ['Hitters', 'Hitting (plate appearances), running (steals, caught stealing and pickoffs, with SB and CS/PK counted) and fielding (errors, passed balls, and the catcher\'s or fielder\'s half of the running game), adding up to net WPA and net runs. A pinch runner or a defensive substitute who never batted is listed too.'],
       ['Errors for hitters', 'Reaching on an error counts as the out it should have been: the hitter gets no credit for the other team\'s mistake. The difference shows against the fielder, in their fielding column and their error count.'],
