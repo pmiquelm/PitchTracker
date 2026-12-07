@@ -180,13 +180,20 @@ test('season so far: running totals game by game, carried over the games a playe
   const c = cumulativeValues([...seasonPlays(), g3], games, 'Us', 'batter');
   assert.deepEqual(c.map((g) => [g.id, g.label]), [['G1', '04/01'], ['G3', '04/03']], 'date order; a game with no values is left out');
   const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
-  close(c[0].team.game.wpa, -5); // Ann -7, Pinch +2
-  close(c[1].team.total.wpa, 0);
-  close(c[1].team.total.runs, -0.6 + 0.4);
+  close(c[0].team.game.net.wpa, -5); // Ann -7, Pinch +2
+  close(c[1].team.total.net.wpa, 0);
+  close(c[1].team.total.net.runs, -0.6 + 0.4);
+  for (const g of c) for (const v of [g.team.game, g.team.total, ...g.totals.values()]) {
+    close(v.batting.wpa + v.fielding.wpa, v.net.wpa); // the parts add up to the combined line
+  }
   const ann = 'Us\u0000Ann';
-  close(c[1].totals.get(ann).wpa, -7);
+  close(c[1].totals.get(ann).net.wpa, -7);
+  close(c[1].totals.get(ann).batting.wpa, -7);
+  close(c[1].totals.get(ann).fielding.wpa, 0);
   assert.ok(!c[1].players.has(ann), 'Ann missed G3: her total carries over');
-  close(c[0].players.get(ann).parts.run.wpa, -4);
+  close(c[0].players.get(ann).batting.runs, -0.8);
   const p = cumulativeValues(seasonPlays(), games, 'Them', 'pitcher');
-  close(p[0].totals.get('Them\u0000P').wpa, 6);
+  close(p[0].totals.get('Them\u0000P').net.wpa, 6);
+  close(p[0].totals.get('Them\u0000P').runGame.wpa, 3);
+  close(cumulativeValues(seasonPlays(), games, 'Them', 'batter')[0].team.total.fielding.wpa, -14); // Fred -13, Cat -1
 });
