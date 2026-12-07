@@ -4,7 +4,7 @@
  * Setup (once):
  *  1. In your Google Sheet: Extensions → Apps Script. Replace the code with this file.
  *  2. Select the `setup` function in the toolbar and click Run. Approve permissions.
- *     It creates the "Pitches", "PlateAppearances", "Summary" and "Rosters" sheets and logs a TOKEN (View → Logs).
+ *     It creates the "Pitches", "PlateAppearances" and "Rosters" sheets and logs a TOKEN (View → Logs).
  *  3. Deploy → New deployment → type "Web app".
  *     Execute as: Me.  Who has access: Anyone.  → Deploy, copy the /exec URL.
  *  4. In the app: Settings → paste the URL and the token → Save → Test connection.
@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 21;
+const VERSION = 22;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -72,38 +72,11 @@ function setup() {
 }
 
 // Brings both data tabs to the current columns (keeping a copy of any tab whose rows
-// have to move) and rebuilds Summary, whose formulas use column letters. Safe to repeat.
+// have to move). Safe to repeat.
 function updateLayout(ss) {
   prepareSheet(ss, SHEET_NAME, HEADERS);
   prepareSheet(ss, PA_SHEET_NAME, PA_HEADERS);
   ensureRosters(ss);
-
-  let summary = ss.getSheetByName('Summary');
-  if (!summary) summary = ss.insertSheet('Summary');
-  summary.clear();
-  // Pitches column letters: O pitcher, S pitch_type, T zone, U action, X pa_result, Y deleted, AA session_type
-  // PlateAppearances letters: F batting_team, L batter, M pitcher, R result_label, S category, W deleted, Y session_type
-  // Game tables leave out live BP; the BP tables show only it (IFERROR: empty until the first session).
-  const P = 'Pitches!A:AB';
-  const PA = 'PlateAppearances!A:Z';
-  const bp = (q) => '=IFERROR(' + q.slice(1) + ', "No live BP recorded yet")';
-  const blocks = [
-    ['Pitches by pitcher and type', '=QUERY(' + P + ', "select O, count(A) where Y = false and AA <> \'bp\' group by O pivot S", 1)'],
-    ['Batter action by pitch type', '=QUERY(' + P + ', "select S, count(A) where Y = false and AA <> \'bp\' group by S pivot U", 1)'],
-    ['Zone by pitch type', '=QUERY(' + P + ', "select S, count(A) where Y = false and AA <> \'bp\' group by S pivot T", 1)'],
-    ['Ball-in-play results by pitch type', '=QUERY(' + P + ', "select S, count(A) where Y = false and AA <> \'bp\' and U = \'IN_PLAY\' group by S pivot X", 1)'],
-    ['Results by batter', '=QUERY(' + PA + ', "select F, L, count(A) where W = false and Y <> \'bp\' group by F, L pivot R", 1)'],
-    ['Results against each pitcher', '=QUERY(' + PA + ', "select M, count(A) where W = false and Y <> \'bp\' group by M pivot S", 1)'],
-    ['Live BP: pitches by pitcher and type', bp('=QUERY(' + P + ', "select O, count(A) where Y = false and AA = \'bp\' group by O pivot S", 1)')],
-    ['Live BP: batter action by pitch type', bp('=QUERY(' + P + ', "select S, count(A) where Y = false and AA = \'bp\' group by S pivot U", 1)')],
-    ['Live BP: results by batter', bp('=QUERY(' + PA + ', "select L, count(A) where W = false and Y = \'bp\' group by L pivot R", 1)')],
-    ['Live BP: batter vs pitcher (plate appearances)', bp('=QUERY(' + PA + ', "select M, count(A) where W = false and Y = \'bp\' group by M pivot L", 1)')],
-  ];
-  blocks.forEach(([title, formula], i) => {
-    const row = 1 + i * 30;
-    summary.getRange(row, 1).setValue(title).setFontWeight('bold');
-    summary.getRange(row + 1, 1).setFormula(formula);
-  });
 }
 
 // Creates the sheet, or brings an existing one up to the current columns.
