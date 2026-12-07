@@ -162,6 +162,7 @@ async function showHome() {
       ${settingsCache.url && settingsCache.token
         ? '<button class="big dash-button" data-act="open-dash">Open team dashboard ↗</button>' : ''}
     </main>`;
+  if (settingsCache.url && settingsCache.token) prefetchDashLink();
 
   app.onclick = (e) => {
     const btn = e.target.closest('[data-act]');
@@ -1892,19 +1893,63 @@ function dashboardBaseUrl() {
   return new URL('dashboard/', appBaseUrl()).href;
 }
 
+// The last dashboard link made, for the sheet it was made for. Fetched in the background when the
+// home screen shows, so "Open team dashboard" can go straight there: asking the sheet takes a
+// second or more, and on iOS a window opened before then shows a blank about:blank sheet.
+let dashLinkCache = null; // { url, link }
+let dashLinkFetch = null;
+
+function cachedDashLink() {
+  return dashLinkCache && dashLinkCache.url === settingsCache.url ? dashLinkCache.link : null;
+}
+
+async function getDashLink({ renew = false } = {}) {
+  if (!renew && cachedDashLink()) return cachedDashLink();
+  const conn = await fetchViewerKey({ renew });
+  const link = buildViewerLink(dashboardBaseUrl(), conn);
+  dashLinkCache = { url: conn.url, link };
+  return link;
+}
+
+function prefetchDashLink() {
+  if (dashLinkFetch || cachedDashLink() || !navigator.onLine) return;
+  dashLinkFetch = getDashLink().catch(() => { /* asked again on the tap, which shows the error */ })
+    .finally(() => { dashLinkFetch = null; });
+}
+
+// Installed on iOS, a window opened from the app is an in-app Safari sheet, and the dashboard
+// (inside the app's scope) is then handed back to the app's own full-screen window: a sheet that
+// flashes up and vanishes. So the installed app opens it in place, as one more page of the app,
+// and the dashboard shows a way back (it reads this mark). In a browser it gets its own tab.
+function openDashboard(link) {
+  try { sessionStorage.setItem('pt-dash-from-app', appBaseUrl()); } catch { /* private mode */ }
+  location.assign(link);
+}
+
 async function dashboardLinkAction(btn) {
   const act = btn.dataset.act;
   if (act === 'renew-dash' && !(await confirmRenewDashboard())) return;
   if (btn.disabled) return;
+  const renew = act === 'renew-dash';
+  if (act === 'open-dash' && !renew && cachedDashLink()) {
+    const link = cachedDashLink();
+    if (isStandalone()) openDashboard(link);
+    else {
+      const win = window.open(link, '_blank');
+      if (win) win.opener = null; else location.assign(link);
+    }
+    return;
+  }
   // Opened now, while this is still the tap: a window opened after waiting for the sheet is
-  // blocked as a pop-up.
-  const win = act === 'open-dash' ? window.open('', '_blank') : null;
+  // blocked as a pop-up. Not in the installed app, which opens the dashboard in place.
+  const win = act === 'open-dash' && !isStandalone() ? window.open('', '_blank') : null;
   const label = btn.textContent;
   btn.disabled = true;
-  btn.textContent = 'Asking the sheet…';
+  btn.textContent = act === 'open-dash' ? 'Opening the dashboard…' : 'Asking the sheet…';
   let link;
   try {
-    link = buildViewerLink(dashboardBaseUrl(), await fetchViewerKey({ renew: act === 'renew-dash' }));
+    if (dashLinkFetch && !renew) await dashLinkFetch;
+    link = await getDashLink({ renew });
   } catch (err) {
     win?.close();
     toast(`Couldn't get the dashboard link: ${esc(err.message)}`, 'error');
@@ -1916,7 +1961,7 @@ async function dashboardLinkAction(btn) {
   if (act === 'share-dash') shareDashboardLink(link);
   else if (act === 'qr-dash') showQrDialog(link);
   else if (act === 'open-dash') {
-    if (win) { win.opener = null; win.location.href = link; } else location.href = link;
+    if (win) { win.opener = null; win.location.href = link; } else openDashboard(link);
   }
   else if (act === 'renew-dash') toast('New dashboard link made: old links no longer work. Share the new one');
 }

@@ -27,6 +27,16 @@ const STALE_MS = 5 * 60 * 1000; // read again when the page comes back after thi
 
 const root = document.getElementById('root');
 
+// Opened from the installed app, the dashboard replaces it in the same full-screen window, which
+// has no back button: the app leaves its own address here so the header can lead back to it.
+const appUrl = (() => {
+  try {
+    const u = new URL(sessionStorage.getItem('pt-dash-from-app') || '');
+    return u.origin === location.origin ? u.href : null;
+  } catch { return null; }
+})();
+const backButton = () => (appUrl ? h('button', { onclick: () => location.assign(appUrl), text: 'Back to the app' }) : null);
+
 let conn = null; // { url, key }
 let model = null;
 let loadedAt = 0;
@@ -241,7 +251,7 @@ async function confirmSheet(c, saved) {
       h('p', { class: 'muted small', text: 'A read-only view of the PitchTracker sheet. Open it if you got this link from your team; the code matches the one in the app (Settings → Sheet code).' }),
       old && old !== code ? h('p', { class: 'small', text: `This replaces the dashboard this device had open before (sheet ${old}).` }) : null,
       h('div', { class: 'buttons' },
-        h('button', { onclick: () => resolve(false), text: 'Cancel' }),
+        h('button', { onclick: () => (appUrl ? location.assign(appUrl) : resolve(false)), text: 'Cancel' }),
         h('button', { class: 'primary', onclick: () => resolve(true), text: 'Open' }))));
   });
 }
@@ -263,13 +273,13 @@ function showNoLink() {
     h('p', { text: 'Open the dashboard link you were sent, or paste it here.' }),
     h('p', { class: 'muted small', text: 'The link comes from whoever runs PitchTracker for your team (in the app: Settings → Team dashboard).' }),
     input,
-    h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: go, text: 'Open' }))));
+    h('div', { class: 'buttons' }, backButton(), h('button', { class: 'primary', onclick: go, text: 'Open' }))));
 }
 
 function showMessage(title, text, withPaste = false) {
   root.replaceChildren(h('main', { class: 'state card narrow' },
     h('h1', { text: title }), h('p', { text }),
-    withPaste ? h('div', { class: 'buttons' }, h('button', { onclick: showNoLink, text: 'Paste a link' })) : null));
+    withPaste || appUrl ? h('div', { class: 'buttons' }, backButton(), withPaste ? h('button', { onclick: showNoLink, text: 'Paste a link' }) : null) : null));
 }
 
 // ---------- reading the sheet ----------
@@ -379,7 +389,7 @@ async function load(asked = false) {
     } else if (!model) {
       root.replaceChildren(h('main', { class: 'state card narrow' },
         h('h1', { text: "Couldn't read the sheet" }), h('p', { text: err.message }),
-        h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: () => load(true), text: 'Try again' }))));
+        h('div', { class: 'buttons' }, backButton(), h('button', { class: 'primary', onclick: () => load(true), text: 'Try again' }))));
     } else {
       setStatus(`Not updated: ${err.message}`, true);
     }
@@ -492,7 +502,10 @@ function render() {
   const session = h('select', { 'aria-label': 'Sessions: games, live BP or both', onchange: (e) => { ui.session = e.target.value; ui.game = null; savePrefs(); render(); remember({ pt: place(), y: window.scrollY }, false); } },
     ...[['game', 'Games'], ['bp', 'Live BP'], ['all', 'Both']].map(([v, t]) => h('option', { value: v, selected: ui.session === v, text: t })));
   const header = h('header', { class: 'bar' },
-    h('div', { class: 'brand' }, h('img', { src: '../icons/icon.svg', alt: '', width: 28, height: 28 }), h('span', { text: 'PitchTracker' })),
+    appUrl
+      ? h('a', { class: 'brand back', href: appUrl, 'aria-label': 'Back to PitchTracker' }, h('span', { class: 'chev', 'aria-hidden': 'true', text: '‹' }),
+        h('img', { src: '../icons/icon.svg', alt: '', width: 28, height: 28 }), h('span', { text: 'PitchTracker' }))
+      : h('div', { class: 'brand' }, h('img', { src: '../icons/icon.svg', alt: '', width: 28, height: 28 }), h('span', { text: 'PitchTracker' })),
     h('nav', { class: 'tabs', role: 'tablist' }, ...tabs.map(([id, label]) => h('button', {
       role: 'tab', 'aria-selected': String(ui.tab === id), class: ui.tab === id ? 'on' : '',
       onclick: () => go({ tab: id }), text: label,

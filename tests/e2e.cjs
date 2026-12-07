@@ -15,11 +15,14 @@ const OUT = process.argv[2];
   // Every new connection asks first and shows the sheet code
   const accept = async (pg) => { await pg.waitForSelector('text=Connect to this sheet?'); await pg.click('dialog [data-act=yes]'); };
   let serverUp = true;
+  let viewerKeyAsks = 0;
   await ctx.route('https://script.google.com/**', async route => {
     if (!serverUp) return route.abort('internetdisconnected');
     const req = route.request();
     // A script from before rosters answers the roster request like an empty upload
     if (req.method() === 'POST' && ['rosters', 'games'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
+    // The home screen fetches the dashboard link in the background
+    if (req.method() === 'POST' && JSON.parse(req.postData()).action === 'viewerKey') { viewerKeyAsks++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 8, key: 'viewer-key-0123456789abcdef' }) }); }
     if (req.method() === 'POST') { const b = JSON.parse(req.postData()); assert.equal(b.token, 'secret-token-1'); received.push(...b.rows); receivedPas.push(...b.pas); }
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
@@ -192,7 +195,7 @@ const OUT = process.argv[2];
   await phone2.route('https://script.google.com/**', async route => {
     const req = route.request();
     // A script from before rosters answers the roster request like an empty upload
-    if (req.method() === 'POST' && ['rosters', 'games'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
+    if (req.method() === 'POST' && ['rosters', 'games', 'viewerKey'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
     if (req.method() === 'POST') { const b = JSON.parse(req.postData()); assert.equal(b.token, 'secret-token-1'); received.push(...b.rows.map(r => ({ ...r, phone: 2 }))); }
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
