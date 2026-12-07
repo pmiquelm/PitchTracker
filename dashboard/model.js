@@ -134,19 +134,21 @@ export function autoVideoTime(play, start) {
   return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
 }
 
-// A game's pitches were tapped in as they were thrown (scored live, at the field or from the video
-// as it played), not typed in afterwards, when the taps within an at-bat are this far apart or more
-// (the median gap; live it's usually 15 to 30 seconds, typed in afterwards one or two).
+// Pitch times only make sense in games scored at the field while the camera streamed them (the
+// games with a video start): elsewhere the taps were made afterwards, from the scoresheet or the
+// video, and their spacing says nothing about the video. As a check, the taps within an at-bat must
+// also be this far apart (the median gap; live it's usually 15 to 30 seconds, typed in one or two).
 export const LIVE_PITCH_GAP_SECONDS = 5;
 // A pitch more than this long after its at-bat's first one is a stray tap: no time for it.
 const MAX_AT_BAT_SECONDS = 15 * 60;
 
-// Each pitch's own moment in the video, in games scored live: its play's time, moved on by how long
-// after the at-bat's first pitch it was recorded. Plays without a video time (and their pitches),
-// and games whose pitches were typed in after the fact, get none.
-export function pitchVideoTimes(plays) {
+// Each pitch's own moment in the video, in games scored live (`streamed`: the ids of games with a
+// video start): its play's time, moved on by how long after the at-bat's first pitch it was
+// recorded. Plays without a video time (and their pitches) and other games get none.
+export function pitchVideoTimes(plays, streamed) {
   const gaps = new Map(); // game → gaps between taps within at-bats
   for (const p of plays) {
+    if (!streamed.has(p.game)) continue;
     const at = p.pitches.map((q) => q.at).filter((v) => v !== null);
     const list = gaps.get(p.game) || [];
     for (let i = 1; i < at.length; i++) list.push(at[i] - at[i - 1]);
@@ -348,7 +350,7 @@ export function buildModel(data) {
     p.video = autoVideoTime(p, videoStarts[p.game]);
     if (p.video !== null) p.videoAuto = true;
   }
-  pitchVideoTimes(plays);
+  pitchVideoTimes(plays, new Set(Object.keys(videoStarts)));
 
   return {
     plays,

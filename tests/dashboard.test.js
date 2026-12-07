@@ -203,7 +203,7 @@ test('each game carries its scoresheet link, only when it is a federation scores
   }
 });
 
-test("each pitch's video time follows its play's, in games scored live", () => {
+test("each pitch's video time follows its play's, in games streamed and scored live", () => {
   const q = (at) => ({ at, video: 'x' });
   const plays = [
     { game: 'live', video: 100, pitches: [q(1000), q(1020), q(1045)] },
@@ -212,8 +212,9 @@ test("each pitch's video time follows its play's, in games scored live", () => {
     { game: 'typed', video: 50, pitches: [q(500), q(501), q(503)] }, // typed in afterwards
     { game: 'typed', video: 80, pitches: [q(600), q(601)] },
     { game: 'one', video: 70, pitches: [q(700)] }, // single pitches: nothing to judge, the play's time
+    { game: 'spring', video: 90, pitches: [q(900), q(920)] }, // no camera stream: times stamped by hand, pitches entered later
   ];
-  pitchVideoTimes(plays);
+  pitchVideoTimes(plays, new Set(['live', 'typed', 'one']));
   const v = (i) => plays[i].pitches.map((x) => x.video);
   assert.deepEqual(v(0), [100, 120, 145]);
   assert.deepEqual(v(1), [null, null]);
@@ -221,6 +222,7 @@ test("each pitch's video time follows its play's, in games scored live", () => {
   assert.deepEqual(v(3), [null, null, null]);
   assert.deepEqual(v(4), [null, null]);
   assert.deepEqual(v(5), [70]);
+  assert.deepEqual(v(6), [null, null]);
 });
 
 test('video times are worked out from the stream start where nobody stamped one', () => {
