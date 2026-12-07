@@ -14,7 +14,7 @@ import {
   battedBalls, DATA_KEYS,
   speeds, speedByGame, SPEED_BAND,
 } from './model.js';
-import { gamePlayers, gameTeams, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
+import { gamePlayers, gameTeams, seasonValues, sumValues, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
 import { ADJUSTED, adjustAll, PRIOR_CHANCES } from './adjust.js';
 import { helpSections } from './help.js';
@@ -953,7 +953,8 @@ function renderLeaders(main, plays) {
 }
 
 function board(b, rows, role, all) {
-  const fmt = (v) => (b.fmt === 'pct' ? `${v}%` : b.fmt === 'dec' ? Number(v).toFixed(1) : String(v));
+  const fmt = (v) => (b.fmt === 'pct' ? `${v}%` : b.fmt === 'dec' ? Number(v).toFixed(1)
+    : b.fmt === 'sgn1' ? sgn(v, 1) : b.fmt === 'sgn2' ? sgn(v, 2) : String(v));
   return h('section', { class: 'lb', id: `lb-${b.id}` }, h('h4', { text: b.title }), b.note ? h('p', { class: 'muted small', text: b.note }) : null,
     h('table', { class: 'lb-t' },
       h('thead', {}, h('tr', {}, h('th', { text: '#' }), h('th', { text: 'Name' }), h('th', { text: b.unit }))),
@@ -1313,6 +1314,13 @@ function oppWords(m, a, role) {
   return `Opponents ${fmtDiff(m, d)} vs league${tough === null ? '' : tough ? ' (tougher)' : ' (easier)'}`;
 }
 
+// Win probability and runs added over the season (winprob.js), once per load and session choice.
+let valCache = null;
+function season(plays) {
+  if (!valCache || valCache.model !== model || valCache.session !== ui.session) valCache = { model, session: ui.session, value: seasonValues(plays) };
+  return valCache.value;
+}
+
 const TEAM = '__team__';
 const ALL = '__all__'; // the leaderboards' "All teams"
 
@@ -1330,7 +1338,16 @@ function renderPeople(main, plays, role) {
   if (!teams.includes(ui[teamKey])) ui[teamKey] = ourTeam(teams);
   const team = ui[teamKey];
   const roster = all.filter((p) => p.team === team);
+  const vals = season(plays);
+  // Runners and fielders who never batted (a pinch runner): their running and fielding still count.
+  if (batter) {
+    for (const r of vals.values()) {
+      if (r.team === team && r.bat && !roster.some((p) => p.key === r.key)) roster.push({ key: r.key, team, name: r.who, plays: [], line: line([]) });
+    }
+  }
   const teamPlays = plays.filter((p) => (batter ? p.team : p.opp) === team);
+  const teamWp = { ...sumValues(roster.map((p) => vals.get(p.key)).filter(Boolean)),
+    games: new Set(teamPlays.filter((p) => p.wp).map((p) => p.game)).size };
   const teamLine = line(teamPlays);
   if (ui[personKey] !== TEAM && !roster.some((p) => p.key === ui[personKey])) ui[personKey] = TEAM;
   const person = roster.find((p) => p.key === ui[personKey]) || null;
@@ -1350,7 +1367,7 @@ function renderPeople(main, plays, role) {
   main.append(h('section', { class: 'person' },
     h('h1', { text: person ? person.name : `${team} ${word}` }),
     h('p', { class: 'muted', text: `${person ? `${team} · ` : ''}${plural(s.games, 'game')} · ${plural(s.pa, batter ? 'plate appearance' : 'batter faced', batter ? 'plate appearances' : 'batters faced')} · ${plural(s.pitch.pitches, 'pitch', 'pitches')} recorded` }),
-    kpis(role, s, person ? teamLine : null, adjust)));
+    kpis(role, s, person ? teamLine : null, adjust, person ? vals.get(person.key) : teamWp)));
 
   // Game by game
   const trendMetrics = METRICS[role].filter((m) => m.trend);
@@ -1360,7 +1377,7 @@ function renderPeople(main, plays, role) {
 
   // Within the team
   main.append(compareSection(role, roster, teamLine, person, adj, team));
-  main.append(peopleTable(role, roster, teamLine, person));
+  main.append(peopleTable(role, roster, teamLine, person, vals, teamWp));
   main.append(adjustedTable(role, roster, person, adj, team));
 
   if (person) {
@@ -1375,7 +1392,7 @@ function renderPeople(main, plays, role) {
         }))));
     }
   }
-  main.append(battedSection(role, subject, person ? person.name : `${team} ${word}`));
+  main.append(...[battedSection(role, subject, person ? person.name : `${team} ${word}`)].filter(Boolean));
   const pitches = subject.flatMap((p) => p.pitches);
   if (pitches.length) {
     main.append(arsenalTable(role, person ? null : roster, pitches));
@@ -1383,11 +1400,11 @@ function renderPeople(main, plays, role) {
     if (speed) main.append(speed);
     if (!batter) main.append(countSection(pitches));
   }
-  main.append(versusTable(role, subject, person, team));
+  main.append(...[versusTable(role, subject, person, team)].filter(Boolean));
   if (person) main.append(paList(person.plays, role));
 }
 
-function kpis(role, s, team, adjust) {
+function kpis(role, s, team, adjust, wp) {
   const batter = role === 'batter';
   const pn = s.pitch;
   const card = (m, extraHint) => {
@@ -1426,6 +1443,18 @@ function kpis(role, s, team, adjust) {
     card(M('babip')), card(M('gb')),
     plain('Ground / line / fly', `${pct(s.gbPct)} / ${pct(s.ldPct)} / ${pct(s.flyPct)}`, `${s.typed} of ${plural(s.bip, 'ball')} in play with their type`),
   ];
+  // Win probability and runs added, from the scoresheet games.
+  const net = wp && (batter ? wp.bat : wp.pitNet);
+  if (net) {
+    const games = wp.games ?? (batter ? wp.batGames : wp.pitGames);
+    const parts = (batter ? [['hitting', wp.hit], ['running', wp.run], ['fielding', wp.fld]] : [['pitching', wp.pit], ['running game', wp.runGame]])
+      .filter(([, x]) => x).map(([l, x]) => `${l} ${sgn(x.wpa)}`).join(' · ');
+    cards.push(
+      plain('Net WPA', sgn(net.wpa), parts),
+      plain('Net runs', sgn(net.runs, 2), `RE24 in ${plural(games, 'scoresheet game')}`),
+    );
+    if (batter) cards.push(plain('Steals', `${wp.sb} / ${wp.cs}`, `stolen / caught or picked off${wp.e ? ` · ${plural(wp.e, 'error')}` : ''}`));
+  }
   return h('div', { class: 'kpis' }, ...cards);
 }
 
@@ -1637,18 +1666,24 @@ function drawCompare(el, m, rows, teamV, person, role, adjusted = false) {
 }
 
 // Every player in the team, every number, sortable. Faded rates rest on fewer than 5.
-function peopleTable(role, roster, teamLine, person) {
+function peopleTable(role, roster, teamLine, person, vals, teamWp) {
   const batter = role === 'batter';
   const M = (id) => metricOf(role, id);
   const rate = (m) => ({ label: m.label, get: m.get, fmt: (v) => fmtMetric(m, v), thin: (s) => m.den(s) < 5 });
   const type = (m, t) => ({ label: `${m.label.replace(' %', '')} % ${t}`, get: (s) => m.type(s, t)[0], fmt: pct, thin: (s) => m.type(s, t)[1] < 5 });
   const n = (label, get) => ({ label, get, fmt: int });
+  // Win probability and runs added (scoresheet games), from the player's season values in s.wp.
+  const w = (label, get, d = 1) => ({ label, get: (s) => (s.wp ? get(s.wp) ?? null : null), fmt: (v) => sgn(v, d) });
+  const wn = (label, get) => ({ label, get: (s) => (s.wp ? get(s.wp) : null), fmt: int });
   const cols = batter ? [
     n('G', (s) => s.games), n('PA', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches), rate(M('qab')),
     rate(M('avg')), rate(M('obp')), rate(M('slg')), n('H', (s) => s.h), n('XBH', (s) => s.xbh), n('BB', (s) => s.bb), n('HBP', (s) => s.hbp), n('K', (s) => s.k),
     rate(M('swing')), rate(M('whiff')), type(M('whiff'), 'FB'), type(M('whiff'), 'CB'), rate(M('chase')), type(M('chase'), 'FB'), type(M('chase'), 'CB'),
     rate(M('zswing')), rate(M('fpswing')), rate(M('twok')), n('Freezes', (s) => s.pitch.freezes), rate(M('freeze')), type(M('freeze'), 'FB'), type(M('freeze'), 'CB'),
     n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
+    wn('Scoresheet G', (x) => x.games ?? x.batGames), w('Hitting WPA', (x) => x.hit?.wpa), w('Running WPA', (x) => x.run?.wpa),
+    wn('SB', (x) => x.sb), wn('CS/PK', (x) => x.cs), w('Fielding WPA', (x) => x.fld?.wpa), wn('E', (x) => x.e),
+    w('Net WPA', (x) => x.bat?.wpa), w('Net runs', (x) => x.bat?.runs, 2),
   ] : [
     n('G', (s) => s.games), n('BF', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches),
     { label: 'Pitches / BF', get: (s) => s.perPa, fmt: (v) => (v === null ? '–' : v.toFixed(1)) },
@@ -1658,13 +1693,17 @@ function peopleTable(role, roster, teamLine, person) {
     n('Freezes', (s) => s.pitch.freezes), rate(M('freeze')), type(M('freeze'), 'FB'), type(M('freeze'), 'CB'),
     rate(M('k')), rate(M('bb')), n('K', (s) => s.k), n('BB', (s) => s.bb), n('H', (s) => s.h), rate(M('avg')),
     n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
+    wn('Scoresheet G', (x) => x.games ?? x.pitGames), w('Pitching WPA', (x) => x.pit?.wpa), w('Running game WPA', (x) => x.runGame?.wpa),
+    w('Net WPA', (x) => x.pitNet?.wpa), w('Net runs', (x) => x.pitNet?.runs, 2),
   ];
   return h('section', { id: batter ? 'batters' : 'pitchers-table' }, h('h2', { text: batter ? 'Hitters' : 'Pitchers' }),
-    h('p', { class: 'muted small', text: 'Tap a column to sort, or a name to open that player. Faded rates rest on fewer than 5 chances.' }),
+    h('p', { class: 'muted small' }, 'Tap a column to sort, or a name to open that player. Faded rates rest on fewer than 5 chances. ',
+      `The win probability (WPA) and runs columns at the end come from the scoresheet games only${batter ? '; errors count as the out for the hitter and against the fielder' : '; errors behind the pitcher count against the fielder'}. `,
+      helpLink('help-wp', 'WPA and runs')),
     sortTable({
       sortKey: batter ? 'hitSort' : 'pitSort', defaultCol: batter ? 'PA' : 'BF', nameHead: batter ? 'Hitter' : 'Pitcher', cols,
-      rows: roster.map((p) => ({ key: p.key, name: p.name, line: p.line, sel: !!person && p.key === person.key, open: () => openPerson(role, p) })),
-      foot: { name: 'Whole team', line: teamLine },
+      rows: roster.map((p) => ({ key: p.key, name: p.name, line: { ...p.line, wp: vals.get(p.key) || null }, sel: !!person && p.key === person.key, open: () => openPerson(role, p) })),
+      foot: { name: 'Whole team', line: { ...teamLine, wp: teamWp } },
     }));
 }
 

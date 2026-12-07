@@ -1,8 +1,8 @@
 // Run expectancy, win probability and leaderboards for the team dashboard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rates, model, valuePlays, gamePlayers, gameTeams, baseLabel } from '../dashboard/winprob.js';
-import { longestRun, top, leaderboards } from '../dashboard/leaders.js';
+import { rates, model, valuePlays, gamePlayers, gameTeams, seasonValues, sumValues, baseLabel } from '../dashboard/winprob.js';
+import { BOARDS, longestRun, top, leaderboards } from '../dashboard/leaders.js';
 import { buildModel } from '../dashboard/model.js';
 
 const typical = model(rates([], []));
@@ -109,4 +109,65 @@ test('leaderboards from plays: streaks across games in date order, rates with a 
   assert.deepEqual(all.h_k.map((r) => [r.who, r.team, r.value]), [['Bob', 'Them', 1], ['Bob', 'Us', 1]]);
   assert.deepEqual(leaderboards(more, games, 'pit', null).p_k.map((r) => [r.who, r.team]), [['P', 'Them'], ['Q', 'Us']]);
   assert.equal(b.h_k[0].team, 'Us');
+});
+
+// Three plays with made-up values: Ann reaches on Fred's error, Pinch (who never bats) steals on
+// the catcher Cat, and Ann is picked off by the pitcher himself.
+function seasonPlays() {
+  const wp = (o) => ({ wpa: 0, wpaClean: 0, re24: 0, re24Clean: 0, li: 1, errorFielder: '', fielders: '', runner: '', ...o });
+  const base = { game: 'G1', team: 'Us', opp: 'Them', batter: 'Ann', pitcher: 'P', pitches: [], session: 'game' };
+  return [
+    { ...base, seq: 1, code: 'ROE', isPa: true, outcome: 'ROE', wp: wp({ wpa: 10, wpaClean: -3, re24: 0.8, re24Clean: -0.3, errorFielder: 'Fred' }) },
+    { ...base, seq: 2, code: 'SB', isPa: false, wp: wp({ wpa: 2, wpaClean: 2, re24: 0.2, re24Clean: 0.2, runner: 'Pinch', fielders: 'Cat' }) },
+    { ...base, seq: 3, code: 'PK', isPa: false, wp: wp({ wpa: -4, wpaClean: -4, re24: -0.5, re24Clean: -0.5, runner: 'Ann', fielders: 'P' }) },
+    { ...base, game: 'G2', seq: 1, code: 'K', isPa: true, outcome: 'K', wp: null }, // an app-only game: no value
+  ];
+}
+
+test('season totals: errors count as the out for the hitter, steals split between runner, pitcher and catcher', () => {
+  const v = seasonValues(seasonPlays());
+  const get = (who, team) => v.get(`${team}\u0000${who}`);
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  const ann = get('Ann', 'Us');
+  close(ann.hit.wpa, -3);
+  close(ann.run.wpa, -4);
+  close(ann.bat.wpa, -7);
+  close(ann.bat.runs, -0.8);
+  assert.deepEqual([ann.pa, ann.sb, ann.cs, ann.fld, ann.pit, ann.pitNet, ann.batGames], [1, 0, 1, null, null, null, 1]);
+  const pinch = get('Pinch', 'Us');
+  assert.deepEqual([pinch.hit, pinch.pa, pinch.sb], [null, 0, 1], 'a runner who never batted');
+  close(pinch.bat.wpa, 2);
+  const fred = get('Fred', 'Them');
+  close(fred.fld.wpa, -13);
+  close(fred.fld.runs, -1.1);
+  assert.equal(fred.e, 1);
+  const p = get('P', 'Them');
+  close(p.pit.wpa, 3);
+  close(p.runGame.wpa, 3); // half of the steal (-1), all of his own pickoff (+4)
+  close(p.pitNet.wpa, 6);
+  assert.deepEqual([p.bf, p.bat, p.pitGames], [1, null, 1]);
+  close(get('Cat', 'Them').fld.wpa, -1);
+  const t = sumValues([ann, pinch]);
+  close(t.bat.wpa, -5);
+  assert.deepEqual([t.pa, t.sb, t.cs, t.fld], [1, 1, 1, null]);
+});
+
+test('leaderboards: win probability and runs added, with the bad boards below zero only', () => {
+  const games = [{ id: 'G1', date: '2026-04-01', number: null }, { id: 'G2', date: '2026-04-02', number: null }];
+  const b = leaderboards(seasonPlays(), games, 'hit', 'Us');
+  assert.deepEqual(b.h_wpa.map((r) => [r.who, r.value, r.detail]), [['Pinch', 2, 'running +2.0 · 1 game']]);
+  assert.deepEqual(b.h_wpa_low.map((r) => [r.who, r.value, r.detail]), [['Ann', -7, 'hitting −3.0, running −4.0 · 1 game']]);
+  assert.deepEqual(b.h_runs_low.map((r) => [r.who, r.value]), [['Ann', -0.8]]);
+  const p = leaderboards(seasonPlays(), games, 'pit', 'Them');
+  assert.deepEqual(p.p_wpa.map((r) => [r.who, r.value]), [['P', 6]]);
+  assert.deepEqual(p.p_wpa_low, []);
+  const all = leaderboards(seasonPlays(), games, 'hit', null);
+  assert.deepEqual(all.h_wpa_low.map((r) => [r.who, r.team]), [['Fred', 'Them'], ['Ann', 'Us'], ['Cat', 'Them']], 'fielders count on the hitters side');
+});
+
+test('every leaderboard has its board', () => {
+  for (const side of ['hit', 'pit']) {
+    const b = leaderboards(seasonPlays(), [], side, null);
+    assert.deepEqual(Object.keys(b).sort(), BOARDS[side].map((x) => x.id).sort());
+  }
 });

@@ -4,10 +4,13 @@
 // Works on plays from model.js, so names are the scoresheet's where a game has one. No DOM.
 
 import { compareGames } from './model.js';
+import { seasonValues } from './winprob.js';
 
 // Each board: id, title, note, column heading, number format, and the good or bad list.
 export const BOARDS = {
   hit: [
+    { id: 'h_wpa', good: true, title: 'Most win probability added', note: 'Net WPA: hitting, running and fielding. Scoresheet games.', unit: 'WPA', fmt: 'sgn1' },
+    { id: 'h_runs', good: true, title: 'Most runs added', note: 'Net runs (RE24): hitting, running and fielding. Scoresheet games.', unit: 'Runs', fmt: 'sgn2' },
     { id: 'h_contact_streak', good: true, title: 'Swings in a row without a miss', note: 'Streak of fouls and balls in play.', unit: 'Swings', fmt: 'int' },
     { id: 'h_take_streak', good: true, title: 'Pitches out of the zone taken in a row', note: 'Streak of not chasing.', unit: 'Pitches', fmt: 'int' },
     { id: 'h_onbase_streak', good: true, title: 'On base in a row', note: 'Hits, walks and hit by pitch, plate appearance after plate appearance.', unit: 'PA', fmt: 'int' },
@@ -17,6 +20,8 @@ export const BOARDS = {
     { id: 'h_hits', good: true, title: 'Most hits', note: 'From games with recorded results.', unit: 'H', fmt: 'int' },
     { id: 'h_ppa', good: true, title: 'Most pitches per plate appearance', note: 'Works the count. At least 5 PA.', unit: 'P/PA', fmt: 'dec' },
     { id: 'h_freeze_low', good: true, title: 'Lowest freeze rate', note: 'Rarely caught looking at strike three. At least 10 two-strike pitches in the zone.', unit: 'Freeze', fmt: 'pct' },
+    { id: 'h_wpa_low', good: false, title: 'Least win probability added', note: 'Net WPA, below zero. Scoresheet games.', unit: 'WPA', fmt: 'sgn1' },
+    { id: 'h_runs_low', good: false, title: 'Most runs lost', note: 'Net runs (RE24), below zero. Scoresheet games.', unit: 'Runs', fmt: 'sgn2' },
     { id: 'h_whiff_streak', good: false, title: 'Misses in a row', note: 'Consecutive swings and misses.', unit: 'Swings', fmt: 'int' },
     { id: 'h_chase_streak', good: false, title: 'Chases in a row', note: 'Consecutive swings at pitches out of the zone.', unit: 'Pitches', fmt: 'int' },
     { id: 'h_out_streak', good: false, title: 'Outs in a row', note: 'From games with recorded results.', unit: 'PA', fmt: 'int' },
@@ -29,6 +34,8 @@ export const BOARDS = {
     { id: 'h_freeze_cb', good: false, title: 'Most frozen by curveballs', note: 'Freeze rate on 2-strike curveballs in the zone. At least 5.', unit: 'CB', fmt: 'pct' },
   ],
   pit: [
+    { id: 'p_wpa', good: true, title: 'Most win probability added', note: 'Net WPA: pitching and the running game. Scoresheet games.', unit: 'WPA', fmt: 'sgn1' },
+    { id: 'p_runs', good: true, title: 'Most runs saved', note: 'Net runs (RE24): pitching and the running game. Scoresheet games.', unit: 'Runs', fmt: 'sgn2' },
     { id: 'p_fps_streak', good: true, title: 'First-pitch strikes in a row', note: 'Batter after batter.', unit: 'Batters', fmt: 'int' },
     { id: 'p_strike_streak', good: true, title: 'Strikes in a row', note: 'Any pitch that was not a ball.', unit: 'Pitches', fmt: 'int' },
     { id: 'p_retired_streak', good: true, title: 'Batters retired in a row', note: 'From games with recorded results.', unit: 'Batters', fmt: 'int' },
@@ -40,6 +47,8 @@ export const BOARDS = {
     { id: 'p_freeze_rate', good: true, title: 'Best freeze rate', note: '2-strike pitches in the zone taken for strike three. At least 10.', unit: 'Freeze', fmt: 'pct' },
     { id: 'p_freeze_fb', good: true, title: 'Best fastball freeze rate', note: '2-strike fastballs in the zone taken for strike three. At least 5.', unit: 'FB', fmt: 'pct' },
     { id: 'p_freeze_cb', good: true, title: 'Best curveball freeze rate', note: '2-strike curveballs in the zone taken for strike three. At least 5.', unit: 'CB', fmt: 'pct' },
+    { id: 'p_wpa_low', good: false, title: 'Least win probability added', note: 'Net WPA, below zero. Scoresheet games.', unit: 'WPA', fmt: 'sgn1' },
+    { id: 'p_runs_low', good: false, title: 'Most runs allowed above average', note: 'Net runs (RE24), below zero. Scoresheet games.', unit: 'Runs', fmt: 'sgn2' },
     { id: 'p_ball_streak', good: false, title: 'Balls in a row', note: '', unit: 'Pitches', fmt: 'int' },
     { id: 'p_fpb_streak', good: false, title: 'First-pitch balls in a row', note: 'Batter after batter.', unit: 'Batters', fmt: 'int' },
     { id: 'p_reached_streak', good: false, title: 'Batters reaching base in a row', note: "Hits, walks, hit by pitch, errors and fielder's choices. From games with recorded results.", unit: 'Batters', fmt: 'int' },
@@ -174,6 +183,23 @@ export function leaderboards(plays, games, side, team) {
 
   const out = {};
   const add = (id, rows, low) => { out[id] = top(rows, low); };
+  // Win probability and runs added, from the scoresheet games (runners and fielders who never
+  // batted count too). Rounded as shown, so ties share a rank. The bad boards list only negatives.
+  const sgn = (v, n) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(n)}`;
+  const values = [...seasonValues(plays).values()].filter((r) => (team === null || r.team === team) && (hitting ? r.bat : r.pitNet));
+  const parts = (r) => (hitting ? [['hitting', r.hit], ['running', r.run], ['fielding', r.fld]] : [['pitching', r.pit], ['running game', r.runGame]]);
+  const valued = (f, n) => values.map((r) => {
+    const v = (hitting ? r.bat : r.pitNet)[f];
+    const games = hitting ? r.batGames : r.pitGames;
+    return { who: r.who, team: r.team, value: Math.round(v * 10 ** n) / 10 ** n, n: games,
+      detail: `${parts(r).filter(([, x]) => x).map(([l, x]) => `${l} ${sgn(x[f], n)}`).join(', ')} · ${games} ${games === 1 ? 'game' : 'games'}` };
+  });
+  const neg = (rows) => rows.filter((r) => r.value < 0);
+  const s = hitting ? 'h' : 'p';
+  add(`${s}_wpa`, valued('wpa', 1));
+  add(`${s}_runs`, valued('runs', 2));
+  add(`${s}_wpa_low`, neg(valued('wpa', 1)), true);
+  add(`${s}_runs_low`, neg(valued('runs', 2)), true);
   if (hitting) {
     add('h_contact_streak', streak(swing, (p) => !whiff(p)));
     add('h_take_streak', streak(outZone, (p) => !swing(p)));
