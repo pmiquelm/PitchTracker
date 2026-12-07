@@ -204,14 +204,23 @@ test('each game carries its scoresheet link, only when it is a federation scores
 });
 
 test("each pitch's video time follows its play's, in games scored live", () => {
+  const day = (d) => Date.parse(`${d}T18:00:00Z`) / 1000; // an evening game
   const q = (at) => ({ at, video: 'x' });
+  const L = '2027-05-01 LIVE GAME 1';
+  const T = '2027-05-02 TYPED GAME 1';
+  const S = '2026-04-11 SPRING GAME 1';
+  const O = '2027-05-03 ONE GAME 1';
+  const l = day('2027-05-01');
   const plays = [
-    { game: 'live', video: 100, pitches: [q(1000), q(1020), q(1045)] },
-    { game: 'live', video: null, pitches: [q(2000), q(2015)] }, // no time for the play: none for its pitches
-    { game: 'live', video: 300, pitches: [q(null), q(3000), q(3000 + 20 * 60)] }, // untimed and stray taps
-    { game: 'typed', video: 50, pitches: [q(500), q(501), q(503)] }, // typed in afterwards
-    { game: 'typed', video: 80, pitches: [q(600), q(601)] },
-    { game: 'one', video: 70, pitches: [q(700)] }, // single pitches: nothing to judge, the play's time
+    { game: L, video: 100, pitches: [q(l), q(l + 20), q(l + 45)] },
+    { game: L, video: null, pitches: [q(l + 200), q(l + 215)] }, // no time for the play: none for its pitches
+    { game: L, video: 300, pitches: [q(null), q(l + 300), q(l + 300 + 20 * 60)] }, // untimed and stray taps
+    { game: T, video: 50, pitches: [q(day('2027-05-02')), q(day('2027-05-02') + 1), q(day('2027-05-02') + 3)] }, // typed in quickly
+    { game: T, video: 80, pitches: [q(day('2027-05-02') + 60), q(day('2027-05-02') + 61)] },
+    // Scored from the video months later, at the video's pace: taps spaced like live ones, but not that day
+    { game: S, video: 90, pitches: [q(day('2026-11-20')), q(day('2026-11-20') + 20)] },
+    { game: O, video: 70, pitches: [q(day('2027-05-03'))] }, // single pitches: nothing to judge, the play's time
+    { game: 'NO DATE', video: 10, pitches: [q(l), q(l + 20)] },
   ];
   pitchVideoTimes(plays);
   const v = (i) => plays[i].pitches.map((x) => x.video);
@@ -220,7 +229,9 @@ test("each pitch's video time follows its play's, in games scored live", () => {
   assert.deepEqual(v(2), [null, 300, null]);
   assert.deepEqual(v(3), [null, null, null]);
   assert.deepEqual(v(4), [null, null]);
-  assert.deepEqual(v(5), [70]);
+  assert.deepEqual(v(5), [null, null]);
+  assert.deepEqual(v(6), [70]);
+  assert.deepEqual(v(7), [null, null]);
 });
 
 test('video times are worked out from the stream start where nobody stamped one', () => {

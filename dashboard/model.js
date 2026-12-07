@@ -134,25 +134,33 @@ export function autoVideoTime(play, start) {
   return sec >= 0 && sec <= MAX_VIDEO_SECONDS ? sec : null;
 }
 
-// A game's pitches were tapped in as they were thrown (scored live, at the field or from the video
-// as it played), not typed in afterwards, when the taps within an at-bat are this far apart or more
-// (the median gap; live it's usually 15 to 30 seconds, typed in afterwards one or two).
+// A game's pitches were tapped in as they were thrown (scored live: at the field, or from a live
+// stream), not entered afterwards, when they were recorded on the day of the game (give or take a
+// day, for time zones), and the taps within an at-bat are this far apart or more (the median gap;
+// live it's usually 15 to 30 seconds, typed in one or two).
 export const LIVE_PITCH_GAP_SECONDS = 5;
+const DAY_SECONDS = 86400;
 // A pitch more than this long after its at-bat's first one is a stray tap: no time for it.
 const MAX_AT_BAT_SECONDS = 15 * 60;
 
 // Each pitch's own moment in the video, in games scored live: its play's time, moved on by how long
 // after the at-bat's first pitch it was recorded. Plays without a video time (and their pitches),
-// and games whose pitches were typed in after the fact, get none.
+// and games whose pitches were entered after the fact, get none.
 export function pitchVideoTimes(plays) {
-  const gaps = new Map(); // game → gaps between taps within at-bats
+  const games = new Map(); // game → { taps, gaps between taps within at-bats }
   for (const p of plays) {
     const at = p.pitches.map((q) => q.at).filter((v) => v !== null);
-    const list = gaps.get(p.game) || [];
-    for (let i = 1; i < at.length; i++) list.push(at[i] - at[i - 1]);
-    gaps.set(p.game, list);
+    if (!games.has(p.game)) games.set(p.game, { taps: [], gaps: [] });
+    const g = games.get(p.game);
+    g.taps.push(...at);
+    for (let i = 1; i < at.length; i++) g.gaps.push(at[i] - at[i - 1]);
   }
-  const live = new Set([...gaps].filter(([, g]) => !g.length || median(g) >= LIVE_PITCH_GAP_SECONDS).map(([game]) => game));
+  const live = new Set();
+  for (const [game, g] of games) {
+    const day = Date.parse(`${gameDate(game)}T00:00:00Z`) / 1000; // NaN with no date: not live
+    const sameDay = g.taps.length > 0 && Math.abs(median(g.taps) - (day + DAY_SECONDS / 2)) <= 1.5 * DAY_SECONDS;
+    if (sameDay && (!g.gaps.length || median(g.gaps) >= LIVE_PITCH_GAP_SECONDS)) live.add(game);
+  }
   for (const p of plays) {
     const first = p.pitches.find((q) => q.at !== null)?.at ?? null;
     for (const q of p.pitches) {
