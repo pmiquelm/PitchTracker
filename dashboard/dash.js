@@ -6,6 +6,9 @@
 // address bar. The last copy of the sheet's data is kept on the device too (saved.js): the next
 // visit shows it at once and reads the sheet again in the background, and the sheet answers just
 // "unchanged" when nothing has changed since.
+//
+// The address shows where the dashboard is (place.js), so any page, or one play, can be shared
+// with teammates. Such a link carries no key: it opens on a device that already has the dashboard.
 
 import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, sheetCode } from '../js/connect.js';
 import { PITCH_TYPES } from '../js/game.js';
@@ -19,6 +22,7 @@ import { BOARDS, leaderboards } from './leaders.js';
 import { ADJUSTED, adjustAll, PRIOR_CHANCES } from './adjust.js';
 import { helpSections } from './help.js';
 import { readSaved, writeSaved, clearSaved } from './saved.js';
+import { placeFromHash, placeToHash, ALL_TEAMS } from './place.js';
 
 const STORE = 'pt-dashboard';
 const PREFS = 'pt-dashboard-prefs';
@@ -47,7 +51,7 @@ let lastLoad = null; // how long the last read took, part by part (shown on the 
 const ui = {
   tab: 'games', session: 'game', game: null, hitter: null, pitcher: null, hitTeam: null, pitTeam: null, lbTeam: null, follow: true,
   hitCmp: 'qab', pitCmp: 'strike', hitSort: null, pitSort: null, hitVsSort: null, pitVsSort: null, hitAdjSort: null, pitAdjSort: null,
-  adjust: false,
+  adjust: false, helpSec: null,
   ...readPrefs(),
 };
 // Charts are drawn once the page is on screen (they need its width), and again when the width changes.
@@ -57,6 +61,8 @@ let pendingSeek = null; // { game, sec } from a "Watch" button on another tab
 let player = null; // YouTube player of the open game
 let playerVideo = null; // its video id
 let followTimer = null;
+let pendingPlace = null; // a place from a shared link, shown once the data is on screen
+let linkPlay = null; // { game, seq }: the play a shared link points to, until the user moves on
 
 // ---------- small helpers ----------
 
@@ -228,6 +234,8 @@ async function boot() {
     showMessage("That's the app's setup link", 'It connects a phone that records pitches; it is not a dashboard link. Use the team dashboard link instead.', true);
     return;
   } else {
+    // A link to a page of the dashboard (or a reload): it opens there once the data is in.
+    pendingPlace = placeFromHash(location.hash);
     conn = saved;
   }
   if (!conn) { showNoLink(); return; }
@@ -270,7 +278,9 @@ function showNoLink() {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   root.replaceChildren(h('main', { class: 'state card narrow' },
     h('h1', { text: 'PitchTracker team dashboard' }),
-    h('p', { text: 'Open the dashboard link you were sent, or paste it here.' }),
+    pendingPlace
+      ? h('p', { text: "This link points to a page of your team's dashboard, which isn't open on this device yet. Open the team dashboard link first, or paste it here, and the page opens." })
+      : h('p', { text: 'Open the dashboard link you were sent, or paste it here.' }),
     h('p', { class: 'muted small', text: 'The link comes from whoever runs PitchTracker for your team (in the app: Settings → Team dashboard).' }),
     input,
     h('div', { class: 'buttons' }, backButton(), h('button', { class: 'primary', onclick: go, text: 'Open' }))));
@@ -329,8 +339,7 @@ async function start() {
       // "unchanged": show it, but read everything from the sheet.
       dataHash = DATA_KEYS.every((k) => k in saved.data) ? saved.hash : null;
       loadedAt = saved.loadedAt;
-      render();
-      if (!history.state || !history.state.pt) remember({ pt: place(), y: 0 }, false);
+      showFirst();
       lastLoad = { at: Date.now(), fromDevice: true, read: t1 - t0, build: t2 - t1, draw: performance.now() - t2 };
       logLoad();
     } catch {
@@ -368,10 +377,14 @@ async function load(asked = false) {
       dataHash = typeof body.hash === 'string' ? body.hash : null;
       loadedAt = Date.now();
       newData = false;
-      render();
-      if (!first && !asked) window.scrollTo(0, y); // the same place, with the new numbers
+      if (first) showFirst();
+      else {
+        // A shared play's video waits at its moment until the user moves on, new data or not.
+        if (linkPlay && ui.tab === 'games' && ui.game === linkPlay.game && !watching()) pendingSeek = seekOf(linkPlay);
+        render();
+        if (!asked) window.scrollTo(0, y); // the same place, with the new numbers
+      }
       Object.assign(done, { build: t1 - t0, draw: performance.now() - t1 });
-      if (first && (!history.state || !history.state.pt)) remember({ pt: place(), y: 0 }, false);
       if (dataHash) writeSaved({ url: conn.url, hash: dataHash, loadedAt, data });
       else clearSaved(); // an older script: nothing to check a kept copy against
     }
@@ -454,27 +467,50 @@ function setStatus(text, err = false) {
   if (el) { el.textContent = text; el.classList.toggle('err', err); }
 }
 
-// ---------- going back ----------
+// ---------- going back, and the address ----------
 // Each move to another place (a tab, game, team or player) is a step in the browser's history, so
 // the back gesture or button returns to the place before (and where it was scrolled to) instead of
-// leaving the dashboard. Nothing goes in the address: the state lives in the history entries.
+// leaving the dashboard. The address follows along (place.js): copied, or sent with the share
+// button, it opens the same page on a teammate's device, and a reload stays where it was.
 
 const PLACE = ['tab', 'game', 'hitter', 'pitcher', 'hitTeam', 'pitTeam', 'lbTeam'];
-const place = () => Object.fromEntries(PLACE.map((k) => [k, ui[k] ?? null]));
+// The help section rides along (Back returns to it) but isn't a place of its own.
+const place = () => ({ ...Object.fromEntries(PLACE.map((k) => [k, ui[k] ?? null])), helpSec: ui.helpSec ?? null });
 const samePlace = (a, b) => !!a && !!b && PLACE.every((k) => (a[k] ?? null) === (b[k] ?? null));
 
+// The page on screen as a link (place.js), optionally at one play of the game.
+function linkPlace(extra = {}) {
+  const pl = { tab: ui.tab, session: ui.session };
+  if (ui.tab === 'games') pl.game = ui.game;
+  else if (ui.tab === 'hitters' || ui.tab === 'pitchers') {
+    const batter = ui.tab === 'hitters';
+    pl.team = ui[batter ? 'hitTeam' : 'pitTeam'];
+    const key = ui[batter ? 'hitter' : 'pitcher'];
+    if (key && key !== TEAM && key.startsWith(`${pl.team}\u0000`)) pl.person = key.slice(pl.team.length + 1);
+  } else if (ui.tab === 'leaders') pl.team = ui.lbTeam === ALL ? ALL_TEAMS : ui.lbTeam;
+  else if (ui.tab === 'help') pl.section = ui.helpSec;
+  return { ...pl, ...extra };
+}
+
+const linkUrl = (pl) => `${location.origin}${location.pathname}#${placeToHash(pl)}`;
+
 function remember(entry, push) {
-  try { history[push ? 'pushState' : 'replaceState'](entry, ''); } catch { /* some embeds refuse: no history then */ }
+  const hash = model ? placeToHash(linkPlace()) : '';
+  const url = hash ? `#${hash}` : location.pathname + location.search;
+  try { history[push ? 'pushState' : 'replaceState'](entry, '', url); } catch { /* some embeds refuse: no history then */ }
 }
 
 function go(change, toTop = true) {
   const before = place();
   remember({ pt: before, y: window.scrollY }, false);
+  linkPlay = null;
+  if (change.tab && change.tab !== 'help' && !('helpSec' in change)) change = { ...change, helpSec: null };
   Object.assign(ui, change);
   savePrefs();
   render(); // may settle the choice (a team with no such player shows the whole team)
   const now = place();
   if (!samePlace(before, now)) remember({ pt: now, y: 0 }, true);
+  else remember({ pt: now, y: toTop ? 0 : window.scrollY }, false); // the address may still change (a help section)
   if (toTop) window.scrollTo(0, 0);
 }
 
@@ -486,12 +522,142 @@ window.addEventListener('popstate', (e) => {
   // Back with a play's video open closes it and stays on the page under it.
   if (clip) { closeClip(true); if (samePlace(st, place())) return; }
   if (!st || !model) return;
-  Object.assign(ui, st);
+  linkPlay = null;
+  Object.assign(ui, { helpSec: null, ...st });
   savePrefs();
   render();
   const y = e.state.y || 0;
   requestAnimationFrame(() => window.scrollTo(0, y));
 });
+
+// A shared link opened while the dashboard is already open in this tab only changes the address.
+window.addEventListener('hashchange', () => {
+  if (!model || (history.state && history.state.pt)) return;
+  const pl = placeFromHash(location.hash);
+  if (!pl) return;
+  closeClip(true);
+  showPlace(pl);
+});
+
+// The first time the data is on screen: at the place a link (or the reload) asked for, if any.
+function showFirst() {
+  const pl = pendingPlace;
+  pendingPlace = null;
+  if (pl) showPlace(pl);
+  else {
+    render();
+    remember({ pt: place(), y: 0 }, false);
+  }
+}
+
+// Shows a place from a link. What no longer exists (a player renamed, a game taken out) falls back
+// the way the menus do: the whole team, our team, the latest game.
+function showPlace(pl) {
+  const change = { tab: pl.tab, helpSec: null };
+  if (pl.session) change.session = pl.session;
+  if (pl.tab === 'games') {
+    const game = model.games.find((g) => g.id === pl.game);
+    if (game) {
+      change.game = game.id;
+      if (change.session !== 'all' && game.session !== change.session) change.session = 'all';
+      const p = pl.play !== undefined ? game.plays.find((x) => x.seq === pl.play) : null;
+      linkPlay = p ? { game: game.id, seq: p.seq } : null;
+      pendingSeek = p ? seekOf(linkPlay) : null;
+    }
+  } else if (pl.tab === 'hitters' || pl.tab === 'pitchers') {
+    const batter = pl.tab === 'hitters';
+    if (pl.team) {
+      change[batter ? 'hitTeam' : 'pitTeam'] = pl.team;
+      change[batter ? 'hitter' : 'pitcher'] = pl.person ? `${pl.team}\u0000${pl.person}` : TEAM;
+    }
+  } else if (pl.tab === 'leaders') {
+    if (pl.team) change.lbTeam = pl.team === ALL_TEAMS ? ALL : pl.team;
+  } else if (pl.tab === 'help') change.helpSec = pl.section || null;
+  Object.assign(ui, change);
+  savePrefs();
+  render();
+  remember({ pt: place(), y: 0 }, false);
+  window.scrollTo(0, 0);
+  requestAnimationFrame(() => {
+    if (ui.tab === 'help' && ui.helpSec) document.getElementById(ui.helpSec)?.scrollIntoView({ block: 'start' });
+    if (linkPlay) markPlay(linkPlay, true);
+  });
+}
+
+// The video moment of a play from a link (null: no video time; the row is still marked).
+function seekOf(lp) {
+  const p = model.games.find((g) => g.id === lp.game)?.plays.find((x) => x.seq === lp.seq);
+  return p && p.video !== null ? { game: lp.game, sec: p.video } : null;
+}
+
+// Marks a shared play in the game's list (on every drawing, until the user moves on); `reveal`
+// brings it into view, once, when the link opens.
+function markPlay(lp, reveal = false) {
+  const game = model.games.find((g) => g.id === lp.game);
+  const i = game ? game.plays.findIndex((x) => x.seq === lp.seq) : -1;
+  const row = i >= 0 ? document.querySelector(`#plays .play[data-i="${i}"]`) : null;
+  if (!row) return;
+  for (const r of document.querySelectorAll('#plays .play.cur')) r.classList.remove('cur');
+  row.classList.add('cur');
+  if (!reveal) return;
+  row.classList.add('flash');
+  const list = document.getElementById('plays');
+  if (list.scrollHeight > list.clientHeight + 4) list.scrollTo({ top: row.offsetTop - list.offsetTop - list.clientHeight / 3 });
+  else row.scrollIntoView({ block: 'center' });
+}
+
+// ---------- sharing ----------
+// Phones and tablets get the system's share sheet; computers copy the link.
+
+async function share(pl, title) {
+  const url = linkUrl(pl);
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title, url }); } catch { /* cancelled */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Link copied. It opens for teammates who have the team dashboard.');
+  } catch {
+    window.prompt('Copy this link:', url);
+  }
+}
+
+let toastTimer = null;
+function toast(text) {
+  document.querySelector('.toast')?.remove();
+  const el = h('div', { class: 'toast', role: 'status', text });
+  document.body.append(el);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.remove(), 3500);
+}
+
+// A chain link, for the share buttons.
+function linkIcon() {
+  const svg = s('svg', { viewBox: '0 0 24 24', width: 16, height: 16, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  svg.append(s('path', { d: 'M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5' }),
+    s('path', { d: 'M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5' }));
+  return svg;
+}
+
+function pageTitle() {
+  const pl = linkPlace();
+  if (pl.tab === 'games') return model.games.find((g) => g.id === pl.game)?.title || 'Game';
+  if (pl.tab === 'hitters' || pl.tab === 'pitchers') return pl.person || `${pl.team} ${pl.tab}`;
+  if (pl.tab === 'leaders') return 'Leaders';
+  return 'How the numbers work';
+}
+
+// A link to one play: the Games tab, at that play (and its moment in the video).
+const sharePlay = (p, e) => {
+  e?.stopPropagation();
+  const game = model.games.find((g) => g.id === p.game);
+  share({ tab: 'games', session: ui.session === 'all' || p.session === ui.session ? ui.session : 'all', game: p.game, play: p.seq },
+    `${p.batter || 'Play'}${game ? ` · ${game.title}` : ''}`);
+};
+const playLinkButton = (p) => (p.seq === null || p.seq === undefined ? null
+  : h('button', { class: 'plink', title: 'Share a link to this play', 'aria-label': 'Share a link to this play', onclick: (e) => sharePlay(p, e) }, linkIcon()));
 
 // ---------- layout ----------
 
@@ -511,6 +677,8 @@ function render() {
       onclick: () => go({ tab: id }), text: label,
     }))),
     h('div', { class: 'tools' }, session,
+      h('button', { id: 'share', class: 'icon', title: 'Share a link to this page', 'aria-label': 'Share a link to this page',
+        onclick: () => share(linkPlace(), pageTitle()) }, linkIcon()),
       h('button', { id: 'refresh', class: `icon${loading ? ' busy' : ''}`, disabled: loading, title: 'Read the sheet again',
         'aria-label': loading ? 'Reading the sheet' : 'Refresh', onclick: () => load(true) }, h('span', { text: '↻' })),
       h('button', { id: 'help', class: `icon help${ui.tab === 'help' ? ' on' : ''}`, title: 'How the numbers work', 'aria-label': 'How the numbers work',
@@ -528,7 +696,11 @@ function render() {
   root.replaceChildren(header, main, footer);
   sheetCode(conn.url).then((c) => { const el = document.getElementById('sheet'); if (el) el.textContent = `Sheet ${c}`; });
   watchHeader();
-  if (ui.tab === 'games') { later(drawWpChart); startPlayer(); }
+  if (ui.tab === 'games') {
+    later(drawWpChart);
+    if (linkPlay && linkPlay.game === ui.game) later(() => markPlay(linkPlay));
+    startPlayer();
+  }
   redraw();
 }
 
@@ -916,7 +1088,7 @@ function ratesModelTable() {
 
 // Opens the explanations, at one section (an id in help.js) or the top.
 function openHelp(section) {
-  go({ tab: 'help' }, !section);
+  go({ tab: 'help', helpSec: section || null }, !section);
   if (section) requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: 'start' }));
 }
 
@@ -930,7 +1102,12 @@ function renderHelp(main) {
     h('h1', { text: 'How the numbers work' }),
     h('p', { class: 'muted', text: 'What every number on the dashboard means and how it is worked out. Batting average, OBP and slugging are as usual.' }),
     h('nav', { class: 'help-toc', 'aria-label': 'Sections' }, ...sections.map((sec) => h('button', { class: 'chip',
-      onclick: () => document.getElementById(sec.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), text: sec.title }))),
+      onclick: () => {
+        ui.helpSec = sec.id; // so the address (and a shared link) points at it
+        remember({ pt: place(), y: window.scrollY }, false);
+        document.getElementById(sec.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      },
+      text: sec.title }))),
     ...sections.map((sec) => h('section', { id: sec.id, class: 'help-sec' }, h('h2', { text: sec.title }),
       ...sec.blocks.map((b) => {
         if (b.p) return h('p', { text: b.p });
@@ -1007,7 +1184,8 @@ function playRow(p, i) {
       'WPA ', h('span', { class: p.wp.wpa > 0.05 ? 'pos' : p.wp.wpa < -0.05 ? 'neg' : '', text: sgn(p.wp.wpa) }),
       ' · RE24 ', h('span', { class: p.wp.re24 > 0.005 ? 'pos' : p.wp.re24 < -0.005 ? 'neg' : '', text: sgn(p.wp.re24, 2) }),
       ` · leverage ${(p.wp.li ?? 0).toFixed(1)}`) : null),
-  pitchTiles(p.pitches, ui.tab === 'games' ? (q) => seek(q.video, true) : null));
+  pitchTiles(p.pitches, ui.tab === 'games' ? (q) => seek(q.video, true) : null),
+  playLinkButton(p));
   return row;
 }
 
@@ -1196,6 +1374,7 @@ const NOT_STARTED = [-1, 5];
 
 function seek(sec, play) {
   if (!player?.seekTo) return;
+  linkPlay = null; // the user has moved on from a shared play
   if (play && playerVideo && player.loadVideoById && NOT_STARTED.includes(player.getPlayerState?.())) {
     player.loadVideoById({ videoId: playerVideo, startSeconds: Math.floor(sec) });
   } else {
@@ -1256,6 +1435,7 @@ function watch(p, at = p.video) {
     p.pitches.length ? pitchTiles(p.pitches, (q) => { const pl = clip?.player; if (pl?.seekTo) { pl.seekTo(q.video, true); pl.playVideo(); } }) : null,
     h('div', { class: 'buttons' },
       h('button', { onclick: () => closeClip(false), text: 'Close' }),
+      p.seq !== null && p.seq !== undefined ? h('button', { onclick: () => sharePlay(p), text: 'Share link' }) : null,
       h('button', { class: 'primary', onclick: () => openGame(p, true), text: 'Open the game' })));
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); closeClip(false); });
   dialog.addEventListener('click', (e) => { if (e.target === dialog) closeClip(false); }); // the backdrop
@@ -1304,6 +1484,7 @@ function openGame(p, fromClip = false) {
   const change = { tab: 'games', game: p.game, ...(ui.session !== 'all' && p.session !== ui.session ? { session: 'all' } : {}) };
   if (!fromClip || !(history.state && history.state.clip)) { closeClip(false); go(change); return; }
   closeClip(true);
+  linkPlay = null;
   Object.assign(ui, change);
   savePrefs();
   render();
@@ -2233,7 +2414,9 @@ function paList(plays, role) {
             pitchTiles(p.pitches, (q) => watch(p, q.video))),
           h('span', { class: 'pa-line', text: batter ? (p.pitcher ? `vs ${p.pitcher}` : '') : p.batter }),
           paNote(p) ? h('span', { class: 'pa-line muted', text: paNote(p) }) : null),
-        p.video !== null ? h('button', { class: 'watch', title: 'Watch it in the game video', 'aria-label': 'Watch it in the game video', onclick: () => watch(p), text: '▶' }) : h('span', { class: 'watch-none' })))))));
+        h('span', { class: 'pa-act' },
+          p.video !== null ? h('button', { class: 'watch', title: 'Watch it in the game video', 'aria-label': 'Watch it in the game video', onclick: () => watch(p), text: '▶' }) : null,
+          playLinkButton(p))))))));
 }
 
 boot();

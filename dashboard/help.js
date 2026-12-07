@@ -295,5 +295,14 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
         { p: `A game or live BP session streamed with BaseballCam, with the camera code from the app and the live score on, links its video by itself, with the moment the video starts. A play nobody has stamped by hand then starts ${AUTO_VIDEO_LEAD_SECONDS} seconds before the scorer recorded its first pitch (or, with no pitch, its result). Those times are only as close as the scorer's taps, usually within a few seconds; a stamp from the sheet's Video timestamps window always wins. Plays between pitches (a steal, a pickoff) get no worked-out time. When a game's scoresheet is added, its plate appearances are paired with the app's in order within each half-inning; where the app has a different number of them, the pairs stop getting times from the first one whose batter's name doesn't match, rather than showing another batter's moment. If every time in a game is early or late by the same amount, the sheet's Videos tab has an adjust_seconds column for that game (positive: later in the video).` },
       ],
     },
+    {
+      id: 'help-links',
+      title: 'Sharing links',
+      blocks: [
+        { p: "The address always shows the page you're on: a game, a team, a player, the leaders or a section here. The link button at the top (or the browser's own Share or Copy) sends it to a teammate, and it opens the same page with the same sessions (games, live BP or both). Next to each play, the link button sends that play: the game opens there, at its moment in the video when it has one." },
+        { p: "A link to a page carries no key. It opens only on a device that already has the team dashboard; anyone else is asked for the team dashboard link first, then sees the page. So passing one on shows nothing to someone outside the team." },
+        { p: 'Links name players and teams as the sheet does. If a name changes later, an older link opens that team instead of the player; if a game is taken out, it opens the latest game.' },
+      ],
+    },
   ];
 }
