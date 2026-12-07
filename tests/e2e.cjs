@@ -540,6 +540,91 @@ const OUT = process.argv[2];
     s.onerror = () => resolve(true); s.onload = () => resolve(false); document.head.append(s);
   }));
   assert.ok(blocked, 'outside script blocked by CSP');
+  // ---- Dashboard: links to a page, or a play, of the team dashboard
+  {
+    const DASH = 'http://localhost:8765/dashboard/';
+    const conn = { url: 'https://script.google.com/macros/s/AKfycbTestDeployment0123456789_abcdefghij/exec', key: 'viewer-key-0123456789abcdef' };
+    const G = '2026-04-11- @ FLAMINGOS GAME 2';
+    const tab = (cols, rows) => ({ cols, rows: rows.map((r) => cols.map((c) => r[c] ?? '')) });
+    const PBP = ['game_id', 'date', 'event_seq', 'inning', 'half', 'batting_team', 'fielding_team', 'batter', 'pitcher', 'event_code', 'event_desc',
+      'is_pa', 'is_ab', 'is_hit', 'bases', 'rbi', 'runs_on_play', 'away_score_before', 'home_score_before'];
+    const ev = (seq, half, batter, code, extra = {}) => ({ game_id: G, date: '2026-04-11', event_seq: seq, inning: 1, half,
+      batting_team: half === 'top' ? 'Skylarks' : 'Flamingos', fielding_team: half === 'top' ? 'Flamingos' : 'Skylarks',
+      batter, pitcher: half === 'top' ? 'Ace' : 'Our P', event_code: code, event_desc: code, is_pa: 1, is_ab: code === 'BB' ? 0 : 1,
+      is_hit: ['1B', 'HR'].includes(code) ? 1 : 0, bases: { '1B': 1, HR: 4 }[code] ?? 0, rbi: 0, runs_on_play: 0, away_score_before: 0, home_score_before: 0, ...extra });
+    const data = { ok: true, hash: 'h1', pitches: tab(['game_id'], []), pas: tab(['game_id'], []), videoTimes: tab(['game_id'], []), videos: {}, videoStarts: {}, scoresheets: {},
+      pbp: tab(PBP, [ev(1, 'top', 'Tournoux Syan', 'K'), ev(2, 'top', 'Leidinger Max', '1B'), ev(3, 'top', 'Mannel Julius', 'HR', { runs_on_play: 2 }),
+        ev(4, 'bottom', 'Speck', 'BB', { away_score_before: 2 }), ev(5, 'bottom', 'Gimon', 'K', { away_score_before: 2 })]) };
+    const dashErrors = [];
+    const dashCtx = async (opts, connected) => {
+      const c = await browser.newContext(opts);
+      await c.route('https://script.google.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }));
+      await c.route(/youtube/, (route) => route.abort());
+      if (connected) await c.addInitScript((v) => { if (location.protocol === "http:") localStorage.setItem("pt-dashboard", v); }, JSON.stringify(conn));
+      return c;
+    };
+    const watchErrors = (pg) => { pg.on('pageerror', (e) => dashErrors.push(e.message)); };
+    const hashOf = (pg) => decodeURIComponent(new URL(pg.url()).hash.replace(/\+/g, ' '));
+
+    // A teammate who has the dashboard opens a link to a hitter
+    const d1 = await dashCtx({ ...devices['iPhone 14'] }, true);
+    const dp = await d1.newPage(); watchErrors(dp);
+    await dp.goto(DASH + '#tab=hitters&team=Skylarks&hitter=Leidinger+Max');
+    await dp.waitForSelector('.person h1');
+    assert.equal(await dp.textContent('.person h1'), 'Leidinger Max');
+    assert.equal(hashOf(dp), '#tab=hitters&team=Skylarks&hitter=Leidinger Max', 'the address keeps the place');
+    await dp.screenshot({ path: OUT + '/30-dash-link-hitter.png' });
+    // Moving on updates the address; Back returns to the hitter, and so does a reload
+    await dp.getByRole('tab', { name: 'Pitchers' }).click();
+    await dp.waitForFunction(() => location.hash.startsWith('#tab=pitchers'));
+    await dp.goBack(); await dp.waitForFunction(() => document.querySelector('.person h1')?.textContent === 'Leidinger Max');
+    await dp.reload(); await dp.waitForSelector('.person h1');
+    assert.equal(await dp.textContent('.person h1'), 'Leidinger Max', 'a reload stays on the page');
+    // A player who isn't there any more: the whole team
+    await dp.goto(DASH + '#tab=hitters&team=Skylarks&hitter=Nobody'); await dp.waitForSelector('.person h1');
+    assert.equal(await dp.textContent('.person h1'), 'Skylarks hitters');
+    // A link to one play: the game, with that play marked
+    await dp.goto('about:blank');
+    await dp.goto(DASH + '#tab=games&game=' + encodeURIComponent(G) + '&play=3');
+    await dp.waitForSelector('#plays .play.cur');
+    assert.match(await dp.textContent('#plays .play.cur'), /Mannel Julius/);
+    await dp.screenshot({ path: OUT + '/31-dash-link-play.png' });
+    // A link opened while the dashboard is already open (only the address changes)
+    await dp.evaluate(() => { location.hash = 'tab=leaders&team=*'; });
+    await dp.waitForSelector('text=Hitters: all teams');
+    // A section of the help page
+    await dp.goto('about:blank'); await dp.goto(DASH + '#tab=help&sec=help-links');
+    await dp.waitForSelector('#help-links');
+    assert.ok(await dp.evaluate(() => { const r = document.getElementById('help-links').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }), 'scrolled to the section');
+    await d1.close();
+
+    // The share buttons copy the link on a computer (a phone gets its share sheet)
+    const d2 = await dashCtx({ viewport: { width: 1200, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] }, true);
+    const sp = await d2.newPage(); watchErrors(sp);
+    await sp.goto(DASH + '#tab=games&game=' + encodeURIComponent(G));
+    await sp.waitForSelector('#plays .play');
+    await sp.click('#share'); await sp.waitForSelector('.toast');
+    assert.equal(await sp.evaluate(() => navigator.clipboard.readText()), DASH + '#tab=games&game=' + new URLSearchParams({ g: G }).toString().slice(2));
+    await sp.locator('#plays .play', { hasText: 'Leidinger Max' }).locator('.plink').click();
+    const playLink = await sp.evaluate(() => navigator.clipboard.readText());
+    assert.match(playLink, /&play=2$/);
+    assert.equal(await sp.locator('#plays .play.cur').count(), 0, 'the link button does not seek or mark the play');
+    await d2.close();
+
+    // Someone without the dashboard: asked for the dashboard link first, then sees the page
+    const d3 = await dashCtx({ ...devices['iPhone 14'] }, false);
+    const np = await d3.newPage(); watchErrors(np);
+    await np.goto(playLink);
+    await np.waitForSelector('text=points to a page of your team');
+    await np.fill('input', 'https://example.github.io/PitchTracker/dashboard/#v=AKfycbTestDeployment0123456789_abcdefghij.viewer-key-0123456789abcdef');
+    await np.getByRole('button', { name: 'Open' }).click();
+    await np.waitForSelector('text=Open the team dashboard?');
+    await np.getByRole('button', { name: 'Open' }).click();
+    await np.waitForSelector('#plays .play.cur');
+    assert.match(await np.textContent('#plays .play.cur'), /Leidinger Max/);
+    await d3.close();
+    assert.deepEqual(dashErrors, []);
+  }
   console.log('received rows (incl. resends):', received.length, 'errors:', errors);
   assert.deepEqual(errors.filter(e => !e.includes('INTERNET_DISCONNECTED')), []);
   console.log('E2E OK');
