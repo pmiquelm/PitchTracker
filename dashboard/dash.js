@@ -12,7 +12,7 @@ import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
   battedBalls, DATA_KEYS, cumulativeValues,
-  speeds, speedByGame, SPEED_BAND,
+  speeds, speedByGame, speedLine, SPEED_BAND,
 } from './model.js';
 import { gamePlayers, gameTeams, seasonValues, sumValues, OUTCOMES, RUNNING, INNINGS } from './winprob.js';
 import { BOARDS, leaderboards } from './leaders.js';
@@ -1048,7 +1048,7 @@ function pitchKey(visible = false) {
 
 function boxScore(game) {
   const teams = [...new Set(game.plays.map((p) => p.team))];
-  return h('section', { class: 'box' }, h('h2', { text: 'Box score' }),
+  return h('section', { class: 'box' }, h('h2', { text: 'Box score' }), h('h3', { text: 'Batting' }),
     ...teams.map((t) => {
       const ps = players(game.plays.filter((p) => p.team === t), 'batter');
       if (!ps.length) return null;
@@ -1058,7 +1058,59 @@ function boxScore(game) {
         h('tbody', {}, ...ps.map((p) => h('tr', {},
           h('th', {}, h('button', { class: 'link', onclick: () => openPerson('batter', p), text: p.name })),
           ...[p.line.pa, p.line.ab, p.line.h, p.line.bb, p.line.k, game.source === 'pbp' ? p.line.rbi : '–'].map((v) => h('td', { text: int(v) })))))));
-    }));
+    }),
+    pitchingBox(game));
+}
+
+// Each pitcher's line in the game, by the fielding team: the batters faced and what they did,
+// then pitch by pitch (when the app recorded the pitches): how each pitch ended (the letters of
+// the play list), the fastball share, the strike and swing rates, and the radar speed if any.
+function pitchingBox(game) {
+  const pitched = game.plays.filter((p) => p.pitcher);
+  if (!pitched.length) return null;
+  const all = pitched.flatMap((p) => p.pitches);
+  const tracked = all.length > 0;
+  const timed = all.some((q) => q.mph !== null && q.mph !== undefined);
+  const teams = [...new Set(pitched.map((p) => p.opp))];
+  const head = ['Pitcher', 'BF', 'H', 'BB', 'K'];
+  const tip = { BF: 'Batters faced', P: 'Pitches', 'Str %': 'Strikes (anything but a ball)', B: 'Balls', C: 'Called strikes',
+    S: 'Swings and misses', F: 'Fouls', X: 'Put in play', 'FB %': 'Fastballs, of the pitches with a type',
+    '1st-K %': 'First pitches that were strikes', 'CSW %': 'Called + swinging strikes, of all pitches',
+    'Whiff %': 'Misses, of the swings', 'Chase %': 'Swings at pitches out of the zone', 'Zone %': 'Pitches in the zone',
+    mph: 'Average radar speed (top in brackets)' };
+  if (tracked) head.push('P', 'Str %', 'B', 'C', 'S', 'F', 'X', 'FB %', '1st-K %', 'CSW %', 'Whiff %', 'Chase %', 'Zone %');
+  if (timed) head.push('mph');
+  const row = (p) => {
+    const s = p.line;
+    const n = s.pitch;
+    const pitches = p.plays.flatMap((q) => q.pitches);
+    const res = (r) => pitches.filter((q) => q.result === r).length;
+    const typed = pitches.filter((q) => q.type).length;
+    const cells = [Math.max(s.batters, s.pa), s.h, s.bb, s.k].map((v) => int(v));
+    if (tracked) {
+      cells.push(int(n.pitches), pct(n.strikePct), ...['ball', 'called_strike', 'swinging_strike', 'foul', 'in_play'].map((r) => int(res(r))),
+        pct(typed ? pitches.filter((q) => q.type === 'FB').length / typed : null),
+        pct(n.firstStrikePct), pct(n.cswPct), pct(n.whiffPct), pct(n.chasePct), pct(n.zonePct));
+    }
+    if (timed) {
+      const sp = speedLine(pitches);
+      cells.push(sp.avg === null ? '–' : `${Math.round(sp.avg)} (${Math.round(sp.max)})`);
+    }
+    return cells;
+  };
+  const tables = teams.map((t) => {
+    const ps = players(pitched.filter((p) => p.opp === t), 'pitcher');
+    if (!ps.length) return null;
+    return h('div', { class: 'scroll' }, h('table', { class: 'stats' },
+      h('caption', { text: t }),
+      h('thead', {}, h('tr', {}, ...head.map((x) => h('th', { title: tip[x] || null, text: x })))),
+      h('tbody', {}, ...ps.map((p) => h('tr', {},
+        h('th', {}, h('button', { class: 'link', onclick: () => openPerson('pitcher', p), text: p.name })),
+        ...row(p).map((v) => h('td', { text: v })))))));
+  }).filter(Boolean);
+  if (!tables.length) return null;
+  return h('div', { class: 'pitching' }, h('h3', { text: 'Pitching' }), ...tables,
+    tracked ? h('p', { class: 'muted small', text: 'BF batters faced, P pitches. How each pitch ended: B ball, C called strike, S swing and miss, F foul, X in play. 1st-K % first pitches for a strike; CSW % called and swinging strikes; Whiff % misses of the swings; Chase % swings at pitches out of the zone; Zone % pitches in the zone.' + (timed ? ' mph: average radar speed, top in brackets.' : '') }) : null);
 }
 
 // ---------- the video ----------
