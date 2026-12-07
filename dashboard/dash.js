@@ -987,8 +987,11 @@ function playRow(p, i) {
     h('strong', { text: p.isPa ? p.batter || 'Batter' : p.desc || p.code }),
     p.isPa ? h('span', { class: 'desc', text: p.desc }) : null,
     p.pitcher && p.isPa ? h('span', { class: 'muted small', text: `vs ${p.pitcher}` }) : null,
-    p.wp ? h('span', { class: 'muted small' }, 'WPA ', h('span', { class: p.wp.wpa > 0.05 ? 'pos' : p.wp.wpa < -0.05 ? 'neg' : '', text: sgn(p.wp.wpa) }),
-      ` for ${p.team} · leverage ${(p.wp.li ?? 0).toFixed(1)}`) : null),
+    // Both from the batting team's side, which the half-inning header already names.
+    p.wp ? h('span', { class: 'muted small' },
+      'WPA ', h('span', { class: p.wp.wpa > 0.05 ? 'pos' : p.wp.wpa < -0.05 ? 'neg' : '', text: sgn(p.wp.wpa) }),
+      ' · RE24 ', h('span', { class: p.wp.re24 > 0.005 ? 'pos' : p.wp.re24 < -0.005 ? 'neg' : '', text: sgn(p.wp.re24, 2) }),
+      ` · leverage ${(p.wp.li ?? 0).toFixed(1)}`) : null),
   pitchTiles(p.pitches));
   return row;
 }
