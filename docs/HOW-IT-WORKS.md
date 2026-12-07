@@ -48,7 +48,7 @@ There is **no server of our own**: nothing is rented, nothing has to be kept swi
 | **IndexedDB** | A small database built into every browser | Stores games, lineups and every pitch on the phone ([`js/db.js`](../js/db.js)) |
 | **The service worker** | A small script the browser keeps beside the app ([`sw.js`](../sw.js)) | Keeps a copy of the app files so the app opens with no signal |
 | **Apps Script** | Google's way of attaching a small program to a Google Sheet ([`apps-script/Code.gs`](../apps-script/Code.gs)) | Receives pitches and plate appearances, hands out rosters and the dashboard's data, and runs the video timestamps window (section 7) |
-| **The Google Sheet** | A normal spreadsheet in your Google Drive | **Pitches** (one row per pitch), **PlateAppearances**, the **Rosters** you type in and a **Summary**; and, from scoresheets transcribed outside the app, **PlayByPlay** with its **VideoTimes** and **Videos** |
+| **The Google Sheet** | A normal spreadsheet in your Google Drive | **Pitches** (one row per pitch), **PlateAppearances** and the **Rosters** you type in; and, from scoresheets transcribed outside the app, **PlayByPlay** with its **VideoTimes** and **Videos** |
 | **YouTube** | Where the game videos are | Played inside the video timestamps window and the dashboard |
 | **GitHub Actions** (optional) | GitHub's free automation | Deploys `Code.gs` whenever it changes on `main` (section 17) |
 | **Other dashboards** (optional) | Looker Studio, the claude.ai dashboard | Read the sheet directly (9.10) |
@@ -281,7 +281,7 @@ The game has two identifiers on purpose. `gameId` is yours: readable, and what t
 
 #### 3.2.1 Team rosters
 
-Typing nine names twice a game is slow, and a name spelled two ways ("J. Lopez", "Lopez") is counted as two players in the Summary. So the sheet has a **Rosters** tab you fill in once, and the app fills lineups from it.
+Typing nine names twice a game is slow, and a name spelled two ways ("J. Lopez", "Lopez") is counted as two players on the dashboard. So the sheet has a **Rosters** tab you fill in once, and the app fills lineups from it.
 
 **In the sheet.** The tab has five blocks side by side, one per team, each three columns wide (`#`, `Name`, a gap). The first row of a block says `Team` and then the team's name; the players go below, up to 40. Any block whose first cell says `Team` counts, so a sixth team is just a copied block. [`ensureRosters`](../apps-script/Code.gs#L138) creates the empty template (jersey numbers formatted as text, so `07` stays `07`) and never touches a tab that exists.
 
@@ -571,7 +571,7 @@ Every operation goes through [`run`](../js/db.js#L32): open a transaction on one
 
 [`undo`](../js/app.js#L759) treats pitches and other events differently:
 
-- An undone **pitch, outcome or next batter with a reason** (anything that produced a sheet row) is not deleted. It's marked `deleted = 1`, `row.deleted = true`, `dirty = 1` and `rev + 1`, then saved ([line 772](../js/app.js#L772)). This marker is called a **tombstone**. It's needed because the pitch may already be in the sheet, and the sheet has to be told: the next sync sends the row again with `deleted = TRUE`. Undoing an outcome also clears `pa_result` on its pitch row, so the decision tree comes back for that batter. The sheet keeps the row but marks it, and the Summary tab and dashboards filter it out.
+- An undone **pitch, outcome or next batter with a reason** (anything that produced a sheet row) is not deleted. It's marked `deleted = 1`, `row.deleted = true`, `dirty = 1` and `rev + 1`, then saved ([line 772](../js/app.js#L772)). This marker is called a **tombstone**. It's needed because the pitch may already be in the sheet, and the sheet has to be told: the next sync sends the row again with `deleted = TRUE`. Undoing an outcome also clears `pa_result` on its pitch row, so the decision tree comes back for that batter. The sheet keeps the row but marks it, and the dashboard filters it out.
 - An undone **substitution, pitcher change, inning or outs change, or plain next batter** never went to the sheet, so it is simply deleted.
 
 Either way the app replays and the screen is correct again.
@@ -690,10 +690,9 @@ Every **New deployment** creates a new address. To change the script but keep th
 1. Creates the **Pitches** and **PlateAppearances** tabs ([`prepareSheet`](../apps-script/Code.gs#L97)) with the header row, bold and frozen.
 2. Formats the text columns (`id`, `game_id`, `batter_number`, `recorded_by`, the team names, `result`, `fielder`, `pa_result`, `session_type`: [`TEXT_COLUMNS`](../apps-script/Code.gs#L44)) as **plain text** ([line 120](../apps-script/Code.gs#L120)). Otherwise Sheets "helpfully" turns a game ID like `2026-05-01` into a date, jersey number `07` into `7`, and `1B` into who knows what.
 3. Creates the empty **Rosters** template if there's no Rosters tab (3.2.1).
-4. Builds the **Summary** tab with six `QUERY` formulas (7.6).
-5. Generates the **token** (a random UUID) if there isn't one, stores it in the script's private **Script properties** ([line 63](../apps-script/Code.gs#L63)), and prints it to the execution log.
+4. Generates the **token** (a random UUID) if there isn't one, stores it in the script's private **Script properties** ([line 63](../apps-script/Code.gs#L63)), and prints it to the execution log.
 
-Running it again is safe: it keeps the existing token and rows, and rebuilds the header and Summary. It is only needed once, for a new sheet: after that, column changes are applied by the script itself (7.5, step 3).
+Running it again is safe: it keeps the existing token and rows, and rewrites the header. It is only needed once, for a new sheet: after that, column changes are applied by the script itself (7.5, step 3).
 
 ### 7.4 The keys
 
@@ -739,26 +738,11 @@ The app refuses to sync with a script that reports less than `SCRIPT_VERSION`, a
 
 **Updating an existing sheet.** Deploy the new `Code.gs` (automatically from GitHub, or paste it and **Deploy → Manage deployments → Edit → New version**; section 17). On the first upload, [`prepareSheet`](../apps-script/Code.gs#L97) sees that Pitches has the old columns, saves a copy of it as *Pitches (before update …)*, and moves every existing row into the new layout by column name. New columns are left blank for old rows.
 
-### 7.6 The Summary tab
+### 7.6 No Summary tab
 
-Ten formulas ([line 80](../apps-script/Code.gs#L80)) using Sheets' `QUERY` function, which runs a small SQL-like query over a tab. Columns are referred to by letter. In Pitches: O = pitcher, S = pitch_type, T = zone, U = action, X = pa_result, Y = deleted, AA = session_type. In PlateAppearances: F = batting_team, L = batter, M = pitcher, R = result_label, S = category, W = deleted, Y = session_type. The first six are for games (`and AA <> 'bp'` / `and Y <> 'bp'`); the last four only for live BP, wrapped in `IFERROR` so they say *No live BP recorded yet* instead of an error until the first session.
-
-| Table | Formula (core) | Shows |
-|---|---|---|
-| Pitches by pitcher and type | `select O, count(A) where Y = false group by O pivot S` | One row per pitcher, a column per pitch type |
-| Batter action by pitch type | `… group by S pivot U` | Takes / swings / fouls / in play for FB vs CB |
-| Zone by pitch type | `… group by S pivot T` | In vs out for FB vs CB |
-| Ball-in-play results by pitch type | `… and U = 'IN_PLAY' group by S pivot X` | What happens when FB vs CB is put in play |
-| Results by batter | `select F, L, count(A) where W = false group by F, L pivot R` | Each hitter's singles, walks, strikeouts… |
-| Results against each pitcher | `select M, count(A) where W = false group by M pivot S` | Hits, outs, walks… allowed by each pitcher |
-| Live BP: pitches by pitcher and type | `… and AA = 'bp' group by O pivot S` | Each BP pitcher's mix |
-| Live BP: batter action by pitch type | `… and AA = 'bp' group by S pivot U` | Takes / swings / fouls / in play in BP |
-| Live BP: results by batter | `select L, count(A) where W = false and Y = 'bp' group by L pivot R` | Each hitter's BP results |
-| Live BP: batter vs pitcher | `… and Y = 'bp' group by M pivot L` | Plate appearances for each pitcher–batter pair |
+Older versions of the script built a **Summary** tab of `QUERY` pivots (pitches by pitcher and type, results by batter…). The team dashboard (section 9) shows all of that and more, so the script no longer makes one. A Summary tab left in an older sheet is never touched again and can be deleted.
 
 `session_type` is filled for every row: when the layout is updated, old rows get `game`, and an upload without it (from an app older than the column) is a game too (`DEFAULTS` in Code.gs).
-
-`where … = false` leaves out undone rows. If columns are ever reordered, these letters must be updated (17.2). The Summary tab is rebuilt from scratch every time the layout is updated, so anything typed into it by hand is lost; build your own tables in a tab of your own.
 
 ### 7.7 Video timestamps
 
@@ -1452,7 +1436,7 @@ From [`CLAUDE.md`](../CLAUDE.md):
 - Plain files, no build step, no libraries, unless there's a strong reason.
 - Always save to IndexedDB **before** updating the screen; never delete local data after sync.
 - Bump `VERSION` in `sw.js` on every change to an app file; add new files to `ASSETS`.
-- `PITCH_COLUMNS`/`PA_COLUMNS` (`js/game.js`) and `HEADERS`/`PA_HEADERS` (`Code.gs`) must match, and the Summary formulas' column letters must follow any move (17.2).
+- `PITCH_COLUMNS`/`PA_COLUMNS` (`js/game.js`) and `HEADERS`/`PA_HEADERS` (`Code.gs`) must match (17.2).
 - Bump `VERSION` in `Code.gs` on every change to that file (17.2).
 - `index.html` has a strict content security policy (13.9): loading anything from a new address needs a deliberate change to it.
 - Never edit `js/vendor/qrcodegen.js` by hand (8.7).
@@ -1522,7 +1506,6 @@ flowchart LR
 2. **Bump `VERSION`** at the top of the file ([line 22](../apps-script/Code.gs#L22)), on every change, however small. It's how the deploy proves the new code is live (17.4). Forgetting it makes the deploy fail even though the code went up.
 3. **If you add, remove or move a column:**
    - change `HEADERS` / `PA_HEADERS` in `Code.gs` **and** `PITCH_COLUMNS` / `PA_COLUMNS` in [`js/game.js`](../js/game.js#L99) the same way (the script's lists are the app's plus `synced_at` at the end). A unit test fails if they differ;
-   - fix the column letters in the Summary `QUERY` formulas ([line 78](../apps-script/Code.gs#L78)) and in the comment above them (7.6);
    - add the column to `TEXT_COLUMNS` if it holds codes or numbers that must stay text;
    - you **don't** need to migrate existing sheets: the first upload after the deploy does it (17.5). Just never write code that relies on column positions in an old sheet.
 4. **If the app needs the new script** (it sends something an older script would ignore or get wrong), raise `SCRIPT_VERSION` in [`js/sync.js`](../js/sync.js#L14) to the new `VERSION`, and bump `VERSION` in `sw.js` because `sync.js` changed. For a feature an old script simply can't serve, but which shouldn't block uploads, use a separate minimum, as rosters do (`ROSTER_SCRIPT_VERSION`, 7.5).
@@ -1575,7 +1558,6 @@ Nothing needs running by hand. On the next request that writes (a pitch upload, 
 
 1. [`prepareSheet`](../apps-script/Code.gs#L97) keeps a copy of each data tab whose columns changed, named like *Pitches (before update 2026-11-18 09-30)*, then moves every row into the new layout **by column name**. New columns are blank for old rows. If the old tab has a column the new script doesn't know, it refuses rather than drop data, and the phones keep their rows and show the reason.
 2. The Rosters tab is created if missing; an existing one is left alone.
-3. The Summary tab is rebuilt with the new formulas.
 
 Meanwhile, on the phones: an app that requires the new script shows *the sheet script is out of date* until the deploy is live, keeping everything pending, then uploads on its next try (every 30 s, 6.2).
 

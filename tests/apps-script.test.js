@@ -133,9 +133,9 @@ test('fresh setup, then upserts into both sheets', () => {
   api.setup();
   assert.deepEqual(api.ss.getSheetByName('Pitches').cells[0], api.HEADERS);
   assert.deepEqual(api.ss.getSheetByName('PlateAppearances').cells[0], api.PA_HEADERS);
-  assert.equal(api.doGet().version, 21);
+  assert.equal(api.doGet().version, 22);
   const res = post(api, { rows: [{ id: 'p1', batter: 'A', half: 'top' }], pas: [{ id: 'p1', result: '2B', fielder: 'CF' }] });
-  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 21, 1, 1]);
+  assert.deepEqual([res.ok, res.version, res.received, res.pas], [true, 22, 1, 1]);
   post(api, { rows: [{ id: 'p1', batter: 'A', deleted: true }], pas: [] });
   const pitches = api.ss.getSheetByName('Pitches').cells;
   assert.equal(pitches.length, 2, 'upsert, not append');
@@ -175,16 +175,7 @@ test('live BP rows keep session_type; rows without one are games', () => {
   const col = (name, headers) => api.ss.getSheetByName(name).cells.slice(1).map((r) => r[headers.indexOf('session_type')]);
   assert.deepEqual(col('Pitches', api.HEADERS), ['bp', 'game', 'game']);
   assert.deepEqual(col('PlateAppearances', api.PA_HEADERS), ['bp', 'game']);
-  // Summary letters point at session_type, and game tables leave BP out
-  const letter = (i) => (i >= 26 ? 'A' : '') + String.fromCharCode(65 + (i % 26));
-  assert.equal(letter(api.HEADERS.indexOf('session_type')), 'AA');
-  assert.equal(letter(api.PA_HEADERS.indexOf('session_type')), 'Y');
-  assert.equal(letter(api.HEADERS.indexOf('deleted')), 'Y');
-  assert.equal(letter(api.PA_HEADERS.indexOf('deleted')), 'W');
-  const formulas = api.ss.getSheetByName('Summary').cells.map((r) => String(r[0] ?? '')).filter((f) => f.includes('QUERY'));
-  assert.equal(formulas.length, 10);
-  for (const f of formulas.slice(0, 6)) assert.match(f, /(AA|Y) <> 'bp'/);
-  for (const f of formulas.slice(6)) assert.match(f, /^=IFERROR\(QUERY\(.*(AA|Y) = 'bp'/);
+  assert.equal(api.ss.getSheetByName('Summary'), null, 'no Summary tab: the dashboard does that job');
 });
 
 test('wrong token is refused', () => {
@@ -200,7 +191,7 @@ const OLD_HEADERS = ['id', 'game_id', 'recorded_at', 'inning', 'pa_number', 'pit
 
 test('after a deploy that changed the columns, the first upload updates the layout by itself', () => {
   const row = OLD_HEADERS.map((h) => `v-${h}`);
-  // An old sheet as the previous script version left it: no PlateAppearances, old Summary.
+  // An old sheet as the previous script version left it: no PlateAppearances, an old Summary.
   const api = load({ Pitches: [OLD_HEADERS.slice(), row.slice()], Summary: [['old summary']] });
   const res = post(api, { rows: [{ id: 'new', half: 'top' }], pas: [{ id: 'pa1', result: '1B' }] });
   assert.equal(res.ok, true, res.error);
@@ -210,7 +201,7 @@ test('after a deploy that changed the columns, the first upload updates the layo
   assert.equal(sheet.cells[2][api.HEADERS.indexOf('half')], 'top', 'the upload itself landed in the new layout');
   assert.equal(api.ss.getSheetByName('PlateAppearances').cells[1][api.PA_HEADERS.indexOf('result')], '1B');
   assert.deepEqual(api.ss.sheets.find((s) => s.name.startsWith('Pitches (before update')).cells, [OLD_HEADERS, row]);
-  assert.match(String(api.ss.getSheetByName('Summary').cells[1][0]), /QUERY\(Pitches!A:AB/, 'Summary rebuilt');
+  assert.deepEqual(api.ss.getSheetByName('Summary').cells, [['old summary']], 'an old Summary tab is left alone');
   // Later uploads don't touch the layout again
   assert.equal(post(api, { rows: [{ id: 'later' }], pas: [] }).ok, true);
   assert.equal(api.ss.sheets.filter((s) => s.name.startsWith('Pitches (before')).length, 1);
@@ -253,7 +244,7 @@ test('rosters action reads filled blocks, needs the token, and never rewrites th
   const before = JSON.stringify(sheet.cells);
   const res = post(api, { action: 'rosters' });
   assert.equal(res.ok, true, res.error);
-  assert.equal(res.version, 21);
+  assert.equal(res.version, 22);
   assert.deepEqual(JSON.parse(JSON.stringify(res.rosters)), [
     { name: 'Tigers', players: [{ number: '07', name: 'Lopez' }, { number: '12', name: 'Kim' }] },
     { name: 'Roster 2', players: [{ number: '', name: 'Ann' }] },
@@ -527,7 +518,7 @@ test('the viewer key needs the token, is made once, and renew replaces it', () =
   assert.equal(bad.ok, false);
   assert.equal(api.props.get('VIEW_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'viewerKey' });
-  assert.deepEqual([a.ok, a.version], [true, 21]);
+  assert.deepEqual([a.ok, a.version], [true, 22]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.notEqual(a.key, 'tok');
   assert.equal(post(api, { action: 'viewerKey' }).key, a.key, 'asking again gives the same key');
@@ -629,7 +620,7 @@ test('the dashboard gets "unchanged" when it already has the same data, and timi
   assert.equal(first.ms.via, 'tab by tab', 'without the Sheets API');
 
   const again = dash(api, key, first.hash);
-  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 21]);
+  assert.deepEqual([again.ok, again.unchanged, again.hash, again.version], [true, true, first.hash, 22]);
   assert.equal(again.pitches, undefined, 'no data sent again');
   assert.equal(typeof again.ms.total, 'number');
 
@@ -808,7 +799,7 @@ test('the camera key needs the token, is made once, and renew replaces it', () =
   assert.equal(api.doPost({ postData: { contents: JSON.stringify({ token: 'no', action: 'cameraKey' }) } }).ok, false);
   assert.equal(api.props.get('CAMERA_KEY'), undefined, 'nothing made without the token');
   const a = post(api, { action: 'cameraKey' });
-  assert.deepEqual([a.ok, a.version], [true, 21]);
+  assert.deepEqual([a.ok, a.version], [true, 22]);
   assert.match(a.key, /^[A-Za-z0-9_-]{20,}$/);
   assert.equal(post(api, { action: 'cameraKey' }).key, a.key, 'asking again gives the same key');
   assert.notEqual(a.key, post(api, { action: 'viewerKey' }).key, 'not the viewer key');
@@ -839,7 +830,7 @@ test('speeds: one row per pitch, sent again replaces it, and the dashboard gets 
   post(api, { rows: [{ id: 'p1', game_id: '2026-12-06-BP', pitch_type: 'FB', pitcher_pitch_count: 1 },
     { id: 'p2', game_id: '2026-12-06-BP', pitch_type: 'CB' }, { id: 'p3', game_id: '2026-12-06-BP', deleted: true }], pas: [] });
   const res = camera({ speeds: [speed('p1', 61.04), speed('p3', 55), speed('later', 58)] });
-  assert.deepEqual([res.ok, res.version, res.speeds, res.skipped], [true, 21, 3, 0]);
+  assert.deepEqual([res.ok, res.version, res.speeds, res.skipped], [true, 22, 3, 0]);
   const cells = tab('PitchSpeeds');
   assert.deepEqual(cells[0], ['pitch_id', 'game_id', 'speed_mph', 'measured_at', 'source', 'updated_at']);
   assert.deepEqual(cells.slice(1).map((r) => [r[0], r[1], r[2], r[4]]),
@@ -878,7 +869,7 @@ test('speeds: anything that fails the checks is skipped and counted; too many at
   assert.deepEqual(tab('PitchSpeeds').slice(1).map((r) => r[0]), ['good']);
   assert.equal(camera({ speeds: Array.from({ length: 501 }, (_, i) => speed(`p${i}`, 60)) }).ok, false);
   assert.equal(tab('PitchSpeeds').length, 2);
-  assert.deepEqual(camera({}), { ok: true, version: 21, speeds: 0, skipped: 0 }, 'nothing to write is fine');
+  assert.deepEqual(camera({}), { ok: true, version: 22, speeds: 0, skipped: 0 }, 'nothing to write is fine');
 });
 
 test("stream video: written by the camera with its key, with the dashboard's start time", () => {
@@ -919,7 +910,7 @@ test('stream video: only a real video id and a plausible start; the live score n
   post(api, { action: 'live', state: { gameKey: 'k', gameId: 'g1', sentAt: 1 } });
   const read = api.doPost({ postData: { contents: JSON.stringify({ action: 'liveState', key, video: { id: VID, startedAt: now, gameId: 'g1' } }) } });
   assert.deepEqual([read.ok, read.videoLinked], [true, undefined]);
-  assert.deepEqual(post(api, { action: 'live', state: { gameKey: 'k', gameId: 'g1', sentAt: 2 } }), { ok: true, version: 21 });
+  assert.deepEqual(post(api, { action: 'live', state: { gameKey: 'k', gameId: 'g1', sentAt: 2 } }), { ok: true, version: 22 });
   assert.equal(tab('Videos'), undefined);
 });
 

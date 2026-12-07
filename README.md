@@ -15,7 +15,7 @@ its link.
 | Part | Who uses it | What it does |
 |---|---|---|
 | **The app** (`/PitchTracker/`) | Recorders, on a phone or iPad | Records pitches, outcomes and live BP; works offline; uploads to the sheet |
-| **The Google Sheet** | You | Holds every pitch (**Pitches**) and plate appearance (**PlateAppearances**), the **Rosters** you type in, a **Summary**, and, if you transcribe scoresheets, **PlayByPlay** with **video timestamps** |
+| **The Google Sheet** | You | Holds every pitch (**Pitches**) and plate appearance (**PlateAppearances**), the **Rosters** you type in, and, if you transcribe scoresheets, **PlayByPlay** with **video timestamps** |
 | **The team dashboard** (`/PitchTracker/dashboard/`) | The team, read-only | Games with their video, box scores and win probability; hitters and pitchers, alone or compared with the team; leaderboards |
 
 There is no server of our own: the app and the dashboard are plain files on GitHub Pages, and a small Google Apps
@@ -201,9 +201,6 @@ and show *the sheet script is out of date*.
 
 - **Rosters:** 5 blocks side by side, one per team: the team name next to **Team**, then **#** and **Name**, up to 40
   players. Copy a block to the right for a sixth team. A game keeps the roster it started with.
-- **Summary:** starter pivots for games (pitches by pitcher and type, batter action, zone, ball-in-play results,
-  results by batter and against each pitcher) and the same for live BP. Rebuilt on every layout change: build your own
-  tables in a tab of your own.
 - **Your own dashboards:** [Looker Studio](https://lookerstudio.google.com) → **Create → Data source → Google Sheets →
   Pitches**, with a filter `deleted = false` and a control on `session_type`; add **PlateAppearances** for results.
 
@@ -317,7 +314,7 @@ Full detail, including what each request to the script needs: [guide section 13]
 | `outs_on_play` | outs the app counted for the play |
 | `deleted`, `recorded_by`, `session_type`, `synced_at` | as above |
 
-The other tabs: **Rosters** (typed in), **Summary** (built by the script), **PlayByPlay** and **Scoresheets** (from the
+The other tabs: **Rosters** (typed in), **PlayByPlay** and **Scoresheets** (from the
 scoresheet transcriptions, made outside the app; Scoresheets' `scoresheet_url` column links each game's official
 scoresheet PDF on the dashboard), **VideoTimes** and **Videos** (the video timestamps), **PitchSpeeds** (one row per
 pitch the camera's radar timed: `pitch_id` (the Pitches row's `id`), `game_id`, `speed_mph`, `measured_at`, `source`,
