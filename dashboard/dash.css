@@ -247,6 +247,11 @@ dialog.clip::backdrop { background: rgb(0 0 0 / .6); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 8px; font-size: .78rem; color: var(--muted); }
 .key-i { display: inline-flex; align-items: center; gap: 4px; }
 .key .tile { width: 14px; height: 14px; font-size: 9px; }
+/* With radar speeds: each pitch's mph under its tile, the at-bat's fastest in bold. */
+.tiles.with-mph { align-items: flex-start; }
+.tcol { display: inline-flex; flex-direction: column; align-items: center; min-width: 18px; }
+.mph-cap { min-height: 10px; margin-top: 1px; font: 600 9px/1.1 ui-monospace, monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mph-cap.top { color: var(--text); font-weight: 800; }
 
 /* ---- tables ---- */
 .box { margin-top: 8px; }

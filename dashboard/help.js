@@ -159,7 +159,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       id: 'help-pitches',
       title: 'Pitch tiles',
       blocks: [
-        { p: 'Each plate appearance shows its pitches in order as small tiles. The letter is the result, the colour the pitch type. A faded tile is a ball; a red dot in the corner is a chase (a swing at a pitch out of the zone).' },
+        { p: 'Each plate appearance shows its pitches in order as small tiles. The letter is the result, the colour the pitch type. A faded tile is a ball; a red dot in the corner is a chase (a swing at a pitch out of the zone). When the camera\'s radar timed a pitch, its speed in mph is under its tile, and the at-bat\'s fastest is in bold.' },
         { key: 'pitches' },
       ],
     },
