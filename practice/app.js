@@ -79,8 +79,8 @@ function showPlanner() {
 }
 function renderAccount() {
   const a = $('acct');
-  if (store.manual) a.innerHTML = '<span>Without the club app</span><button class="link" id="out" type="button">Use the club app</button>';
-  else if (store.token) a.innerHTML = `<span>${esc(store.who || 'Logged in')}</span><button class="link" id="out" type="button">Log out</button>`;
+  if (store.manual) a.innerHTML = '<span class="who">Without the club app</span><button class="link" id="out" type="button">Use the club app</button>';
+  else if (store.token) a.innerHTML = `<span class="who">${esc(store.who || 'Logged in')}</span><button class="link" id="out" type="button">Log out</button>`;
   else a.innerHTML = '';
 }
 async function signedIn(res) {
@@ -160,8 +160,7 @@ function chip(id, k, i) {
   const sub = p.comment || '';
   return `<li><button type="button" class="chip${sel === id ? ' sel' : ''}" data-id="${esc(id)}" aria-pressed="${sel === id}">`
     + (k === 'pitch' || k === 'catch' ? `<span class="ord">${i + 1}</span>` : '')
-    + `<span class="nm">${esc(p.name || '?')}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`
-    + (show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : '')
+    + `<span class="nm">${esc(p.name || '?')}${show || sub ? `<small>${show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : ''}${show && sub ? ' · ' : ''}${esc(sub)}</small>` : ''}</span>`
     + '<span class="grip" aria-hidden="true">⋮⋮</span></button></li>';
 }
 function renderBoard() {
@@ -198,22 +197,25 @@ function render() {
   };
   const rlist = (rs) => (rs.length ? 'round' + (rs.length > 1 ? 's ' : ' ') + and(rs.map((r) => r + 1)) : 'no rounds');
 
-  let s;
+  const msgs = [];
+  const ok = (t) => msgs.push(`<p class="ok">${t}</p>`), bad = (t) => msgs.push(`<p class="alert">${t}</p>`), info = (t) => msgs.push(`<p class="info">${t}</p>`);
   if (!n) {
-    s = 'Nobody in Pitching, Catching or Hitting yet. Drag players in, or add them.';
+    $('stats').innerHTML = '';
+    info('Nobody in Pitching, Catching or Hitting yet. Drag players in, or add them.');
   } else {
-    s = `${n} player${n === 1 ? '' : 's'}: ${pl.G} groups of ${lo === hi ? lo : lo + '–' + hi} hitters, with pitchers and catchers joining them when free. ${pl.rounds.length} rounds, ${at(0)}–${at(pl.rounds.length)}. `;
-    s += pl.short.length
-      ? `<span class="warn">${list(pl.short.map((f) => f.id))} ${pl.short.length > 1 ? 'get' : 'gets'} fewer live rounds (on duty too long): add another ${zones.catch.includes(pl.short[0].id) ? 'catcher' : 'pitcher'} or more groups.</span>`
-      : `<span class="find">Everyone hits live ${pl.L === 1 ? 'once' : pl.L + ' times'}.</span>`;
-    if (pl.two && zones.pitch.length < 2) s += ' <span class="warn">Facing 2 pitchers needs at least 2 in Pitching.</span>';
-    else if (pl.oneG.length) s += ` <span class="warn">Group ${and(pl.oneG.map(letter))} only ${pl.oneG.length > 1 ? 'face' : 'faces'} one pitcher: try a different number of groups.</span>`;
-    else if (pl.rep.length) s += ` <span class="warn">Group ${and(pl.rep.map(letter))} ${pl.rep.length > 1 ? 'face' : 'faces'} a pitcher twice: try a different number of groups.</span>`;
-    else if (pl.L > 1 && pl.want > 1 && pl.groups.some((g) => g.length)) s += ` Every hitter faces ${pl.want === pl.L ? (pl.L === 2 ? 'both pitchers' : 'a different pitcher each time') : pl.want + ' different pitchers'}.`;
-    if (!zones.pitch.length) s += ' Nobody is pitching, so a coach throws.';
+    const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+    $('stats').innerHTML = stat(n, n === 1 ? 'player' : 'players') + stat(pl.G, `group${pl.G === 1 ? '' : 's'} of ${lo === hi ? lo : lo + '–' + hi}`)
+      + stat(pl.rounds.length, `round${pl.rounds.length === 1 ? '' : 's'}`) + stat(`${at(0)}–${at(pl.rounds.length)}`, `${mins} min a round`);
+    if (pl.short.length) bad(`${list(pl.short.map((f) => f.id))} ${pl.short.length > 1 ? 'get' : 'gets'} fewer live rounds (on duty too long). Add another ${zones.catch.includes(pl.short[0].id) ? 'catcher' : 'pitcher'} or more groups.`);
+    else ok(`Everyone hits live ${pl.L === 1 ? 'once' : pl.L + ' times'}.`);
+    if (pl.two && zones.pitch.length < 2) bad('Facing 2 pitchers needs at least 2 in Pitching.');
+    else if (pl.oneG.length) bad(`Group ${and(pl.oneG.map(letter))} only ${pl.oneG.length > 1 ? 'face' : 'faces'} one pitcher. Try a different number of groups.`);
+    else if (pl.rep.length) bad(`Group ${and(pl.rep.map(letter))} ${pl.rep.length > 1 ? 'face' : 'faces'} a pitcher twice. Try a different number of groups.`);
+    else if (pl.L > 1 && pl.want > 1 && pl.groups.some((g) => g.length)) ok(`Every hitter faces ${pl.want === pl.L ? (pl.L === 2 ? 'both pitchers' : 'a different pitcher each time') : pl.want + ' different pitchers'}.`);
+    if (!zones.pitch.length) info('Nobody is pitching, so a coach throws.');
   }
-  if (zones.maybe.length) s += ` ${zones.maybe.length} maybe${zones.maybe.length === 1 ? '' : 's'} not in the plan.`;
-  $('sum').innerHTML = s;
+  if (zones.maybe.length) info(`${zones.maybe.length} maybe${zones.maybe.length === 1 ? '' : 's'} not in the plan.`);
+  $('sum').innerHTML = msgs.join('');
   renderRecordLink();
 
   const span = (id, f) => {

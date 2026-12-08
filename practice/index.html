@@ -18,10 +18,8 @@
 <body>
 <main>
 <section class="band">
-  <div class="top">
-    <div class="ttl"><h1>Live BP rotations</h1><button class="help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button></div>
-    <div class="acct"><span id="acct"></span><a class="link" href="../">PitchTracker app</a></div>
-  </div>
+  <nav class="bar"><a class="back" href="../">← PitchTracker</a><span id="acct" class="acct"></span></nav>
+  <div class="ttl"><h1>Live BP rotations</h1><button class="help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button></div>
 
   <!-- Shown until the page has a working club-app login. -->
   <div class="login" id="login" hidden>
@@ -47,19 +45,23 @@
   <div id="planner" hidden>
     <div class="pick">
       <label for="ev">Practice<select id="ev"></select></label>
-      <button class="btn" id="refresh" type="button">Refresh</button>
+      <button class="btn" id="refresh" type="button" aria-label="Refresh attendance" title="Refresh attendance">↻</button>
       <span class="stamp" id="stamp"></span>
     </div>
     <p class="err" id="everr" role="alert"></p>
-    <p class="sub" id="sum"></p>
-    <p class="go"><a class="btn pri" id="rec" href="../">Record live BP</a><span class="muted small">Opens live BP in PitchTracker with the players in Pitching, Catching and Hitting.</span></p>
+    <div class="card summary">
+      <div class="stats" id="stats"></div>
+      <div id="sum" class="msgs"></div>
+      <a class="btn pri wide" id="rec" href="../">Record live BP</a>
+      <p class="muted small rec-note">Opens live BP in PitchTracker with the players in Pitching, Catching and Hitting.</p>
+    </div>
     <div class="set">
       <label for="groups">Groups<select id="groups"></select></label>
       <label for="cycles">Times through<select id="cycles"><option>1</option><option>2</option><option>3</option></select></label>
-      <label class="sw" for="two"><input type="checkbox" id="two" role="switch"><span>Face 2 pitchers</span></label>
       <label for="start">Start<input id="start" type="time"></label>
       <label for="mins">Min per round<input id="mins" type="number" min="3" max="60" step="1"></label>
-      <button class="btn" id="reset" type="button">Start over</button>
+      <label class="sw" for="two"><input type="checkbox" id="two" role="switch"><span>Face 2 pitchers</span></label>
+      <button class="link" id="reset" type="button">Start over</button>
     </div>
     <div class="board" id="board"></div>
     <p class="note">Drag a name by its handle, or tap a name and then tap a column. Order in Pitching and Catching sets who goes first.</p>
