@@ -150,7 +150,6 @@ async function showHome() {
       <div class="new-buttons">
         <button class="big primary" data-act="new">＋ New game</button>
         <button class="big" data-act="new-bp">＋ Live BP</button>
-        <button class="big" data-act="plan-practice">Plan practice ↗</button>
       </div>
       <h2>Games</h2>
       <ul class="list" id="game-list">
@@ -172,7 +171,6 @@ async function showHome() {
     const act = btn.dataset.act;
     if (act === 'new') showSetup();
     else if (act === 'new-bp') showBpSetup();
-    else if (act === 'plan-practice') location.href = 'practice/';
     else if (act === 'open') showTracker(btn.dataset.key);
     else if (act === 'settings') showSettings();
     else if (act === 'more-games') toggleMoreGames(btn);
@@ -563,7 +561,7 @@ async function showBpSetup(plan = null) {
     <header class="bar">
       <button class="icon" data-act="back" aria-label="Back">‹</button>
       <h1>Live BP</h1>
-      <span></span>
+      <button class="plan-link" data-act="plan-practice">Plan practice ↗</button>
     </header>
     <main class="page">
       <form id="bp-setup" autocomplete="off">
@@ -668,6 +666,7 @@ async function showBpSetup(plan = null) {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     if (btn.dataset.act === 'back') showHome();
+    else if (btn.dataset.act === 'plan-practice') location.href = 'practice/';
     else if (btn.dataset.act === 'refresh-rosters') refresh(false);
     else if (btn.dataset.act === 'pick-pitcher') {
       const p = chosen?.players[Number(btn.dataset.i)];

@@ -434,7 +434,7 @@ const OUT = process.argv[2];
   await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
   await c.waitForSelector('text=2026-11-20-HAWKS @ EAGLES');
   // ---- Practice planner -> live BP: only the planned players, matched to the sheet's roster
-  await c.click('[data-act=plan-practice]');
+  await c.click('[data-act=new-bp]'); await c.click('[data-act=plan-practice]');
   await c.waitForURL(/\/practice\/$/); await c.click('#manual');
   for (const n of ['Player N', 'player c', 'Plyr Kid', 'Player A']) { await c.fill('#addn', n); await c.press('#addn', 'Enter'); }
   await c.focus('.z-hit .chip:has-text("Player N")'); await c.keyboard.press('ArrowLeft'); await c.keyboard.press('ArrowLeft');
