@@ -649,6 +649,54 @@ const OUT = process.argv[2];
     await np.waitForSelector('#plays .play.cur');
     assert.match(await np.textContent('#plays .play.cur'), /Leidinger Max/);
     await d3.close();
+
+    // iPhone: Add to Home Screen. Safari keeps the dashboard link in the address (next to the
+    // place), and the Home Screen app, with storage of its own, opens from that address.
+    const VLINK = 'v=AKfycbTestDeployment0123456789_abcdefghij.viewer-key-0123456789abcdef';
+    const asSafari = (c) => c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => false }));
+    const asInstalled = (c) => c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
+    const d4 = await dashCtx({ ...devices['iPhone 14'], permissions: ['clipboard-read', 'clipboard-write'] }, false); await asSafari(d4);
+    const ip = await d4.newPage(); watchErrors(ip);
+    await ip.goto(DASH + '#' + VLINK);
+    await ip.getByRole('button', { name: 'Open' }).click();
+    await ip.waitForSelector('#plays .play');
+    await ip.getByRole('tab', { name: 'Hitters' }).click();
+    await ip.waitForFunction(() => location.hash.startsWith('#tab=hitters'));
+    const homeAddress = ip.url();
+    assert.ok(homeAddress.endsWith('&' + VLINK), 'Safari on iPhone keeps the link in the address: ' + homeAddress);
+    // The share button still sends no key (stub the share sheet to see what it gets)
+    await ip.evaluate(() => { navigator.share = async (d) => { window.sharedUrl = d.url; }; });
+    await ip.click('#share'); await ip.waitForFunction(() => window.sharedUrl);
+    assert.ok(!(await ip.evaluate(() => window.sharedUrl)).includes('v='), 'the share button leaves the key out');
+    await ip.reload(); await ip.waitForSelector('.tabs');
+    assert.equal(await ip.locator('text=Open the team dashboard?').count(), 0, 'a reload asks nothing');
+    assert.ok(hashOf(ip).startsWith('#tab=hitters'), 'a reload stays on the page');
+    await d4.close();
+    const d5 = await dashCtx({ ...devices['iPhone 14'] }, false); await asInstalled(d5);
+    const hp = await d5.newPage(); watchErrors(hp);
+    await hp.goto(homeAddress);
+    await hp.waitForSelector('text=Open the team dashboard?');
+    await hp.getByRole('button', { name: 'Open' }).click();
+    await hp.waitForSelector('.tabs');
+    assert.ok(hashOf(hp).startsWith('#tab=hitters'), 'the Home Screen app opens at the page it was added from');
+    assert.ok(!hp.url().includes('v='), 'the installed app keeps no key in its address');
+    await hp.close();
+    const hp2 = await d5.newPage(); watchErrors(hp2);
+    await hp2.goto(DASH); await hp2.waitForSelector('.tabs');
+    assert.equal(await hp2.locator('text=Open the team dashboard?').count(), 0, 'and stays connected');
+    await d5.close();
+    // Opened at the bare address (if iOS ever drops the #…): Paste & open, from the clipboard
+    const d6 = await dashCtx({ ...devices['iPhone 14'], permissions: ['clipboard-read', 'clipboard-write'] }, false); await asInstalled(d6);
+    const pp = await d6.newPage(); watchErrors(pp);
+    await pp.goto(DASH);
+    await pp.waitForSelector('text=Paste & open');
+    await pp.screenshot({ path: OUT + '/32-dash-home-screen-paste.png' });
+    await pp.evaluate((t) => navigator.clipboard.writeText(t), 'https://example.github.io/PitchTracker/dashboard/#' + VLINK);
+    await pp.getByRole('button', { name: 'Paste & open' }).click();
+    await pp.waitForSelector('text=Open the team dashboard?');
+    await pp.getByRole('button', { name: 'Open' }).click();
+    await pp.waitForSelector('#plays .play');
+    await d6.close();
     assert.deepEqual(dashErrors, []);
   }
   console.log('received rows (incl. resends):', received.length, 'errors:', errors);

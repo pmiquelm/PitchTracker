@@ -3,14 +3,16 @@
 // It opens from a dashboard link (made in the app: Settings → Team dashboard), which carries the
 // sheet script's address and its read-only viewer key in the #fragment. Browsers never send the
 // fragment to GitHub Pages; the page keeps the two on this device and takes them out of the
-// address bar. The last copy of the sheet's data is kept on the device too (saved.js): the next
+// address bar (except in Safari on iPhone and iPad, for Add to Home Screen: see linkInAddress). The last copy of the sheet's data is kept on the device too (saved.js): the next
 // visit shows it at once and reads the sheet again in the background, and the sheet answers just
 // "unchanged" when nothing has changed since.
 //
 // The address shows where the dashboard is (place.js), so any page, or one play, can be shared
 // with teammates. Such a link carries no key: it opens on a device that already has the dashboard.
+// (Only in Safari on iPhone and iPad does the address carry the key as well, for Add to Home
+// Screen; the share buttons still leave it out.)
 
-import { decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, sheetCode } from '../js/connect.js';
+import { buildViewerLink, decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, sheetCode } from '../js/connect.js';
 import { PITCH_TYPES } from '../js/game.js';
 import {
   buildModel, outcomeCounts, arsenal, players, filterSession, line, byGame, countGrid, versus, better, OUTCOME_LABELS, NO_TEAM,
@@ -39,6 +41,20 @@ const appUrl = (() => {
     return u.origin === location.origin ? u.href : null;
   } catch { return null; }
 })();
+// iPhone and iPad give a page added to the Home Screen its own storage, which starts empty, and
+// open it at the address it was added from. So in Safari there (the only browser with
+// navigator.standalone, false in a tab) the address carries the dashboard link as well as the
+// place: Add to Home Screen keeps it, and the new icon opens the dashboard by itself, after the
+// usual sheet-code check. Elsewhere a Home Screen shortcut shares the browser's storage, and the
+// address never carries the key. The share buttons never send it anywhere (linkUrl).
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const linkInAddress = navigator.standalone === false;
+// The page's address for a place's fragment (place.js): with the dashboard link where it's kept.
+function address(placeHash) {
+  const key = linkInAddress && conn ? buildViewerLink('', conn).split('#')[1] : '';
+  const hash = [placeHash, key].filter(Boolean).join('&');
+  return hash ? `#${hash}` : location.pathname + location.search;
+}
 const backButton = () => (appUrl ? h('button', { onclick: () => location.assign(appUrl), text: 'Back to the app' }) : null);
 
 let conn = null; // { url, key }
@@ -215,6 +231,8 @@ async function boot() {
   const saved = validConn(stored) ? { url: stored.url, key: stored.key } : null;
   if (isViewerLinkHash(location.hash)) {
     const fromLink = decodeViewerLink(location.hash);
+    // A page can come along (the address Safari on an iPhone keeps, added to the Home Screen).
+    const linkPlace = placeFromHash(location.hash);
     clearHash();
     if (!fromLink) {
       showMessage('This dashboard link is not valid', 'Ask whoever runs PitchTracker for the link again (in the app: Settings → Team dashboard).', true);
@@ -227,6 +245,8 @@ async function boot() {
     }
     conn = fromLink;
     writeJson(STORE, conn);
+    pendingPlace = linkPlace;
+    if (linkInAddress) history.replaceState(null, '', address(linkPlace ? placeToHash(linkPlace) : ''));
   } else if (isSetupLinkHash(location.hash)) {
     // The app's setup link (it can add pitches) opened here by mistake: take it out of the
     // address bar and never use it.
@@ -274,16 +294,29 @@ function showNoLink() {
     writeJson(STORE, conn);
     start();
   };
+  // Home Screen apps on iPhone start with empty storage; iOS asks with a small Paste bubble.
+  const paste = async () => {
+    try { input.value = await navigator.clipboard.readText(); } catch {
+      input.focus();
+      input.setCustomValidity('Long-press here and choose Paste, then Open'); input.reportValidity();
+      return;
+    }
+    go();
+  };
+  const installed = standalone() && !!navigator.clipboard?.readText;
   input.addEventListener('input', () => input.setCustomValidity(''));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   root.replaceChildren(h('main', { class: 'state card narrow' },
     h('h1', { text: 'PitchTracker team dashboard' }),
     pendingPlace
       ? h('p', { text: "This link points to a page of your team's dashboard, which isn't open on this device yet. Open the team dashboard link first, or paste it here, and the page opens." })
-      : h('p', { text: 'Open the dashboard link you were sent, or paste it here.' }),
+      : installed
+        ? h('p', { text: 'On the Home Screen the dashboard keeps its own storage, so it needs the dashboard link once more: copy it from the message you got it in, then tap Paste & open.' })
+        : h('p', { text: 'Open the dashboard link you were sent, or paste it here.' }),
+    installed ? h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: paste, text: 'Paste & open' })) : null,
     h('p', { class: 'muted small', text: 'The link comes from whoever runs PitchTracker for your team (in the app: Settings → Team dashboard).' }),
     input,
-    h('div', { class: 'buttons' }, backButton(), h('button', { class: 'primary', onclick: go, text: 'Open' }))));
+    h('div', { class: 'buttons' }, backButton(), h('button', { class: installed ? null : 'primary', onclick: go, text: 'Open' }))));
 }
 
 function showMessage(title, text, withPaste = false) {
@@ -393,6 +426,7 @@ async function load(asked = false) {
   } catch (err) {
     if (err.code === 'bad_key') {
       writeJson(STORE, null);
+      clearHash();
       clearSaved();
       conn = null;
       model = null;
@@ -495,8 +529,7 @@ function linkPlace(extra = {}) {
 const linkUrl = (pl) => `${location.origin}${location.pathname}#${placeToHash(pl)}`;
 
 function remember(entry, push) {
-  const hash = model ? placeToHash(linkPlace()) : '';
-  const url = hash ? `#${hash}` : location.pathname + location.search;
+  const url = address(model ? placeToHash(linkPlace()) : '');
   try { history[push ? 'pushState' : 'replaceState'](entry, '', url); } catch { /* some embeds refuse: no history then */ }
 }
 
@@ -533,6 +566,11 @@ window.addEventListener('popstate', (e) => {
 // A shared link opened while the dashboard is already open in this tab only changes the address.
 window.addEventListener('hashchange', () => {
   if (!model || (history.state && history.state.pt)) return;
+  // Another sheet's dashboard link: open it as a fresh visit would (with the sheet-code check).
+  if (isViewerLinkHash(location.hash)) {
+    const c = decodeViewerLink(location.hash);
+    if (!c || c.url !== conn.url || c.key !== conn.key) { location.reload(); return; }
+  }
   const pl = placeFromHash(location.hash);
   if (!pl) return;
   closeClip(true);

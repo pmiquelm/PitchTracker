@@ -903,6 +903,14 @@ When the page opens with a link, [`boot`](../dashboard/dash.js):
 3. keeps the address and key in the browser's `localStorage` and takes the `#…` out of the address bar. From then on
    the plain address opens it.
 
+**Add to Home Screen on iPhone.** The Home Screen copy gets its own, empty storage (8.4), so it would ask for the link
+again. In Safari on iPhone and iPad (detected by `navigator.standalone` being `false`), the address therefore keeps the
+dashboard link next to the page (`#tab=hitters&…&v=…`, [`address`](../dashboard/dash.js)): *Add to Home Screen* saves
+it, and the new icon opens the dashboard at that page after the usual sheet-code check, then keeps no key in its own
+address. Everywhere else a Home Screen shortcut shares the browser's storage and the address carries no key; the share
+buttons never send it. If iOS ever opens the icon at the bare address, the installed dashboard offers **Paste & open**,
+like the app's **Paste & connect**.
+
 If the script answers `bad_key` (the link was replaced, 13.4), the page forgets the key and says the link no longer
 works.
 
