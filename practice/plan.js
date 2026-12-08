@@ -3,15 +3,15 @@
 // "How it works" dialog of practice/index.html: when this changes, change that text too.
 
 // zones: { pitch: [id], catch: [id], hit: [id] } in board order.
-// settings: { groups: 'auto' | number, cycles: number, two: boolean }
+// settings: { groups: 'auto' | number, cycles: number, face: number (different pitchers each hitter should face) }
 export function plan(zones, settings) {
   const P = zones.pitch || [], C = zones.catch || [], H = zones.hit || [];
   const all = [...P, ...C, ...H], F = [...P, ...C];
   let G = settings.groups === 'auto' || settings.groups == null ? Math.max(2, P.length || 3) : +settings.groups;
   G = Math.max(1, Math.min(G, 8));
-  const two = !!settings.two;
-  const cycles = Math.max(1, Math.min(3, +settings.cycles || 1));
-  const L = two ? Math.max(2, cycles) : cycles, N = G * L;
+  const face = Math.max(1, Math.min(6, Math.round(+settings.face || (settings.two ? 2 : 1))));
+  const cycles = Math.max(1, Math.min(6, Math.round(+settings.cycles || 1)));
+  const L = Math.max(face, cycles), N = G * L;
 
   // Who is on duty, over the whole practice: anyone doing more than one round does them back to back.
   const block = (X, r) => (!X.length ? null : X.length >= N ? X[r] : X[Math.floor((r * X.length) / N)]);
@@ -27,7 +27,7 @@ export function plan(zones, settings) {
     let score = 0;
     gr.forEach((rs, g) => {
       const m = mixOf(rs);
-      score += w(g) * ((two && m < 2 ? 1e4 : 0) + (want - m) * 2e3);
+      score += w(g) * (Math.max(0, face - m) * 1e4 + (want - m) * 2e3);
       const o = [...rs].sort((x, y) => x - y);
       for (let i = 1; i < o.length; i++) {
         if (o[i] === o[i - 1] + 1) score += 3 * w(g);
@@ -116,9 +116,9 @@ export function plan(zones, settings) {
     return { n, g, p: d.p, c: d.c, grp: grp[g], ex, live, cage: all.filter((id) => id !== d.p && id !== d.c && !live.includes(id)) };
   });
   const short = floaters.filter((f) => f.rounds.length < L);
-  const oneG = two && P.length > 1 ? grp.map((m, g) => (m.length && mix[g] < 2 ? g : -1)).filter((g) => g >= 0) : [];
+  const few = face > 1 && P.length >= face ? grp.map((m, g) => (m.length && mix[g] < face ? g : -1)).filter((g) => g >= 0) : [];
   const rep = grp.map((m, g) => (m.length && mix[g] < want ? g : -1)).filter((g) => g >= 0);
-  return { all, G, L, two, duty, gr, mix, groups: grp, floaters, short, oneG, rep, want, rounds };
+  return { all, G, L, face, duty, gr, mix, groups: grp, floaters, short, few, rep, want, rounds };
 }
 
 // "17:30" plus n rounds of `mins` minutes, as "HH:MM" (wrapping past midnight).

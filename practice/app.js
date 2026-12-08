@@ -18,7 +18,8 @@ const STATE_LABEL = { in: '', maybe: 'maybe', out: 'out', '': 'no reply', guest:
 // ---------- saved state (this browser only) ----------
 let store;
 try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { store = {}; }
-store.settings ||= { groups: 'auto', cycles: 1, two: false, mins: 12 };
+store.settings ||= { groups: 'auto', cycles: 1, face: 1, mins: 12 };
+if (store.settings.face == null) { store.settings.face = store.settings.two ? 2 : 1; delete store.settings.two; }
 store.boards ||= {};
 store.rosters ||= {};
 store.events ||= [];
@@ -176,13 +177,19 @@ function render() {
   renderPicker();
   renderStamp();
   const st = store.settings;
-  const pl = plan(zones, st);
+  const maxFace = Math.max(1, Math.min(6, zones.pitch.length));
+  const face = Math.min(st.face || 1, maxFace);
+  const pl = plan(zones, { ...st, face });
   const gs = $('groups');
   gs.innerHTML = `<option value="auto">Auto (${autoGroups(zones.pitch.length)})</option>` + [2, 3, 4, 5, 6].map((n) => `<option>${n}</option>`).join('');
   gs.value = String(st.groups);
-  $('cycles').value = String(st.cycles);
-  $('two').checked = !!st.two;
-  $('cycles').options[0].disabled = !!st.two;
+  const fs = $('face');
+  fs.innerHTML = Array.from({ length: maxFace }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  fs.value = String(face);
+  fs.disabled = maxFace < 2;
+  const cs = $('cycles');
+  cs.innerHTML = Array.from({ length: Math.max(3, face) }, (_, i) => `<option value="${i + 1}"${i + 1 < face ? ' disabled' : ''}>${i + 1}</option>`).join('');
+  cs.value = String(pl.L);
   $('start').value = startOf();
   $('mins').value = st.mins;
   renderBoard();
@@ -208,8 +215,7 @@ function render() {
       + stat(pl.rounds.length, `round${pl.rounds.length === 1 ? '' : 's'}`) + stat(`${at(0)}–${at(pl.rounds.length)}`, `${mins} min a round`);
     if (pl.short.length) bad(`${list(pl.short.map((f) => f.id))} ${pl.short.length > 1 ? 'get' : 'gets'} fewer live rounds (on duty too long). Add another ${zones.catch.includes(pl.short[0].id) ? 'catcher' : 'pitcher'} or more groups.`);
     else ok(`Everyone hits live ${pl.L === 1 ? 'once' : pl.L + ' times'}.`);
-    if (pl.two && zones.pitch.length < 2) bad('Facing 2 pitchers needs at least 2 in Pitching.');
-    else if (pl.oneG.length) bad(`Group ${and(pl.oneG.map(letter))} only ${pl.oneG.length > 1 ? 'face' : 'faces'} one pitcher. Try a different number of groups.`);
+    if (pl.few.length) bad(`Group ${and(pl.few.map(letter))} ${pl.few.length > 1 ? 'face' : 'faces'} fewer than ${pl.face} different pitchers. Try a different number of groups.`);
     else if (pl.rep.length) bad(`Group ${and(pl.rep.map(letter))} ${pl.rep.length > 1 ? 'face' : 'faces'} a pitcher twice. Try a different number of groups.`);
     else if (pl.L > 1 && pl.want > 1 && pl.groups.some((g) => g.length)) ok(`Every hitter faces ${pl.want === pl.L ? (pl.L === 2 ? 'both pitchers' : 'a different pitcher each time') : pl.want + ' different pitchers'}.`);
     if (!zones.pitch.length) info('Nobody is pitching, so a coach throws.');
@@ -373,9 +379,9 @@ boardEl.addEventListener('submit', (e) => {
 // ---------- controls ----------
 $('groups').addEventListener('change', (e) => { store.settings.groups = e.target.value === 'auto' ? 'auto' : +e.target.value; save(); render(); });
 $('cycles').addEventListener('change', (e) => { store.settings.cycles = +e.target.value; save(); render(); });
-$('two').addEventListener('change', (e) => {
-  store.settings.two = e.target.checked;
-  if (store.settings.two && store.settings.cycles < 2) store.settings.cycles = 2;
+$('face').addEventListener('change', (e) => {
+  store.settings.face = +e.target.value;
+  if (store.settings.cycles < store.settings.face) store.settings.cycles = store.settings.face;
   save(); render();
 });
 $('start').addEventListener('change', (e) => { if (e.target.value) { board().start = e.target.value; save(); render(); } });

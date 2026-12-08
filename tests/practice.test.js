@@ -27,7 +27,7 @@ function checkStretches(pl, ids) {
 
 test('one time through: everyone hits live once, groups take turns', () => {
   const z = { pitch: names('P', 3), catch: names('C', 2), hit: names('H', 7) };
-  const pl = plan(z, { groups: 'auto', cycles: 1, two: false });
+  const pl = plan(z, { groups: 'auto', cycles: 1, face: 1 });
   assert.equal(pl.G, 3);
   assert.equal(pl.rounds.length, 3);
   checkBasics(pl);
@@ -38,7 +38,7 @@ test('one time through: everyone hits live once, groups take turns', () => {
 
 test('2 pitchers, 2 catchers, 8 hitters, face 2 pitchers: every hitter faces both', () => {
   const z = { pitch: ['P1', 'P2'], catch: ['C1', 'C2'], hit: names('H', 8) };
-  const pl = plan(z, { groups: 'auto', cycles: 1, two: true });
+  const pl = plan(z, { groups: 'auto', cycles: 1, face: 2 });
   assert.equal(pl.L, 2);
   checkBasics(pl);
   checkStretches(pl, ['P1', 'P2', 'C1', 'C2']);
@@ -46,21 +46,34 @@ test('2 pitchers, 2 catchers, 8 hitters, face 2 pitchers: every hitter faces bot
   for (const h of z.hit) assert.equal(new Set(facedBy(pl, h)).size, 2, h);
   assert.deepEqual(pl.groups.map((g) => g.length), [4, 4]);
   assert.ok(pl.rounds.every((r) => r.live.length === 6));
-  assert.deepEqual([pl.short, pl.oneG, pl.rep], [[], [], []]);
+  assert.deepEqual([pl.short, pl.few, pl.rep], [[], [], []]);
 });
 
 test('3 pitchers, 3 times through: each hitter faces each pitcher once', () => {
   const z = { pitch: names('P', 3), catch: names('C', 2), hit: names('H', 7) };
-  const pl = plan(z, { groups: 'auto', cycles: 3, two: true });
+  const pl = plan(z, { groups: 'auto', cycles: 3, face: 2 });
   checkBasics(pl);
   for (const h of z.hit) assert.equal(new Set(facedBy(pl, h)).size, 3, h);
   for (const id of pl.all) assert.equal(liveCount(pl, id), 3, id);
 });
 
+test('pitchers faced: each hitter faces that many different pitchers, with times through raised to match', () => {
+  for (const [np, k] of [[3, 3], [4, 3], [4, 4]]) {
+    const z = { pitch: names('P', np), catch: names('C', 2), hit: names('H', 8) };
+    const pl = plan(z, { groups: 'auto', cycles: 1, face: k });
+    assert.equal(pl.L, k);
+    checkBasics(pl);
+    checkStretches(pl, [...z.pitch, ...z.catch]);
+    for (const h of z.hit) assert.ok(new Set(facedBy(pl, h)).size >= k, `${h} ${np}p k=${k}`);
+    assert.deepEqual(pl.few, []);
+  }
+  assert.equal(plan({ pitch: ['P1'], catch: [], hit: ['H1'] }, { groups: 2, cycles: 1, two: true }).L, 2, 'old saved settings still work');
+});
+
 test('a pitcher avoids hitting live right before his turn when he can', () => {
   for (const groups of [2, 3, 4]) for (const cycles of [1, 2]) {
     const z = { pitch: names('P', 3), catch: names('C', 2), hit: names('H', 7) };
-    const pl = plan(z, { groups, cycles, two: false });
+    const pl = plan(z, { groups, cycles, face: 1 });
     for (const f of pl.floaters.filter((x) => x.id.startsWith('P'))) {
       const first = pl.duty.findIndex((d) => d.p === f.id);
       if (first <= 0) continue;
@@ -73,7 +86,7 @@ test('a pitcher avoids hitting live right before his turn when he can', () => {
 
 test('same input, same plan; a lone catcher on duty every round is flagged', () => {
   const z = { pitch: names('P', 4), catch: ['C1'], hit: names('H', 9) };
-  const a = plan(z, { groups: 6, cycles: 3, two: true }), b = plan(z, { groups: 6, cycles: 3, two: true });
+  const a = plan(z, { groups: 6, cycles: 3, face: 2 }), b = plan(z, { groups: 6, cycles: 3, face: 2 });
   assert.deepEqual(a.rounds, b.rounds);
   assert.deepEqual(a.short.map((f) => f.id), ['C1']);
 });

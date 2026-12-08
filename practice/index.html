@@ -57,10 +57,10 @@
     </div>
     <div class="set">
       <label for="groups">Groups<select id="groups"></select></label>
-      <label for="cycles">Times through<select id="cycles"><option>1</option><option>2</option><option>3</option></select></label>
+      <label for="cycles">Times through<select id="cycles"></select></label>
+      <label for="face">Pitchers faced<select id="face"></select></label>
       <label for="start">Start<input id="start" type="time"></label>
       <label for="mins">Min per round<input id="mins" type="number" min="3" max="60" step="1"></label>
-      <label class="sw" for="two"><input type="checkbox" id="two" role="switch"><span>Face 2 pitchers</span></label>
       <button class="link" id="reset" type="button">Start over</button>
     </div>
     <div class="board" id="board"></div>
@@ -98,7 +98,7 @@
     <h3>2. How many rounds</h3>
     <p>One round per group. By default there is one group per pitcher (at least 2), so each pitcher throws one round. Pick a number under <b>Groups</b> to change it: more groups means smaller live groups and more rounds.</p>
     <p><b>Times through</b> is how many live rounds each player gets: with 2, every group hits live twice, so there are twice as many rounds. Start time and minutes per round set the clock times.</p>
-    <p><b>Face 2 pitchers</b> makes sure each hitter's live rounds are against at least two different pitchers. Turning it on sets Times through to at least 2, since one live round can only be against one pitcher.</p>
+    <p><b>Pitchers faced</b> is how many different pitchers each hitter should face, from 1 up to the number in Pitching. Raising it raises Times through to at least the same number, since one live round can only be against one pitcher.</p>
     <h3>3. Who's on duty each round</h3>
     <p>The rounds of the whole practice are shared out among the pitchers as evenly as possible, and anyone who works more than one round does them back to back, never on and off. If the split can't be even, the people at the top of the list get the longer stretch. Catchers are shared out the same way.</p>
     <p class="ex">3 rounds, 2 catchers: the first catches rounds 1–2, the second catches round 3.</p>
@@ -106,26 +106,26 @@
     <p>If there are more pitchers than rounds, the ones at the bottom of the list don't pitch and just hit. With nobody in Pitching, a coach throws.</p>
     <h3>4. Forming the groups</h3>
     <p>Groups are made of hitters only, dealt out in turn so the sizes differ by at most one. Each round, one group hits live; with one time through, Group A hits in round 1, Group B in round 2, and so on.</p>
-    <p>With more times through, the page tries the ways of sharing the rounds out between the groups (every way, when there aren't too many) and keeps the one where, in this priority: with Face 2 pitchers on, every group sees at least two different pitchers; nobody faces the same pitcher twice (as long as there are enough pitchers); and a group doesn't hit live twice in a row.</p>
+    <p>With more times through, the page tries the ways of sharing the rounds out between the groups (every way, when there aren't too many) and keeps the one where, in this priority: every group sees at least as many different pitchers as Pitchers faced asks for; nobody faces the same pitcher twice (as long as there are enough pitchers); and a group doesn't hit live twice in a row.</p>
     <h3>5. Pitchers and catchers</h3>
     <p>Pitchers and catchers aren't in a group. Each of them gets the same number of live rounds as everyone else, picked from the rounds when they're free: against as many different pitchers as they can face, joining the smallest live groups, and not twice in a row. A pitcher doesn't hit live in the round just before his turn to pitch, so he can warm up, unless there's no other way. That comes before letting him face different pitchers. They show in the round list after the group, as "Group A + 2".</p>
-    <p class="ex">2 pitchers, 2 catchers, 8 hitters, Face 2 pitchers on: two groups of 4 each face both pitchers. The first pitcher and catcher hit in rounds 3–4, the second pair in rounds 1–2.</p>
+    <p class="ex">2 pitchers, 2 catchers, 8 hitters, Pitchers faced 2: two groups of 4 each face both pitchers. The first pitcher and catcher hit in rounds 3–4, the second pair in rounds 1–2.</p>
     <p>A pitcher can never face himself, so with only 2 pitchers each of them faces just the other one. That's expected and isn't flagged.</p>
     <p>Everyone who isn't pitching, catching or hitting live that round is in the cage.</p>
     <h3>6. Checking it's fair</h3>
     <p>The line under the title says whether everyone hits live the same number of times. The <b>Who does what</b> grid shows every player's job each round, with their live count in the last column.</p>
-    <p>If someone is on duty every round (say, one catcher and several groups), they can't hit live. The page warns you in red. Add another catcher or pitcher, or change the number of groups. It also warns if a group would only see one pitcher with Face 2 pitchers on, or would face a pitcher twice.</p>
+    <p>If someone is on duty every round (say, one catcher and several groups), they can't hit live. The page warns you in red. Add another catcher or pitcher, or change the number of groups. It also warns if a group would see fewer different pitchers than Pitchers faced asks for, or would face a pitcher twice.</p>
     <h3>Technical: the algorithm, exactly</h3>
     <p>This is precisely what the page computes. Same roster and settings give the same plan every time (the search below uses a fixed random seed). Rounds are numbered from 0 here; the page shows them from 1.</p>
     <p><b>Inputs.</b> P = the Pitching list, C = the Catching list, H = the Hitting list, each in board order. Maybe and Not here are ignored.</p>
     <ol class="tech">
-      <li><b>Sizes.</b> Groups G = the Groups setting, or on Auto max(2, |P|), using 3 if nobody is pitching; then clamped to 1–8. Live rounds per player L = Times through, raised to at least 2 if Face 2 pitchers is on. Rounds N = G × L.</li>
+      <li><b>Sizes.</b> Groups G = the Groups setting, or on Auto max(2, |P|), using 3 if nobody is pitching; then clamped to 1–8. Pitchers faced k = the setting (1 up to |P|, at most 6). Live rounds per player L = max(Times through, k). Rounds N = G × L.</li>
       <li><b>Duty.</b> For each round r and each list X (P, then C) with n people: if n ≥ N the person on duty is X[r]; otherwise X[⌊r·n / N⌋]. This gives each person one unbroken stretch, longer stretches going to people higher in the list. An empty P means a coach pitches; an empty C means nobody catches.</li>
       <li><b>Target variety.</b> want = min(L, number of different pitchers on duty across all rounds; a coach counts as one).</li>
       <li><b>Hitter groups.</b> Hitter number i (from 0, in board order) goes into group i mod G. Groups are never changed after this; only their rounds are chosen.</li>
       <li><b>Splitting the rounds.</b> A split gives each group exactly L of the N rounds, each round to exactly one group. Its cost, summed over groups g with weight w = max(1, hitters in g) and m = number of different pitchers in g's rounds:
         <ul>
-          <li>w × 10 000 if Face 2 pitchers is on and m &lt; 2</li>
+          <li>w × 10 000 × max(0, k − m)</li>
           <li>w × 2 000 × (want − m)</li>
           <li>w × 3 for each pair of g's rounds that are next to each other</li>
           <li>0.1 × |gap − G| for each gap between g's consecutive rounds (so live rounds sit about a pass apart)</li>
@@ -142,7 +142,7 @@
         </ul>
         The cheapest set wins (on a tie, the one with the earliest rounds), and those rounds' live counts go up by one before the next person is placed.</li>
       <li><b>Each round.</b> Live = that round's group plus the pitchers and catchers placed in it. Cage = everyone else who isn't pitching or catching that round.</li>
-      <li><b>Warnings.</b> Red when: a pitcher or catcher gets fewer than L live rounds; Face 2 pitchers is on with fewer than 2 pitchers; with the switch on and at least 2 pitchers, a group with hitters sees fewer than 2 different pitchers; a group with hitters sees fewer than want different pitchers (a repeat). Pitchers and catchers facing someone twice is shown on their card but not flagged.</li>
+      <li><b>Warnings.</b> Red when: a pitcher or catcher gets fewer than L live rounds; with k &gt; 1 and at least k pitchers, a group with hitters sees fewer than k different pitchers; a group with hitters sees fewer than want different pitchers (a repeat). Pitchers and catchers facing someone twice is shown on their card but not flagged.</li>
     </ol>
     <h3>Recording live BP</h3>
     <p><b>Record live BP</b> opens PitchTracker's live BP setup with this practice filled in: the session ID (the practice's date plus -BP), the first pitcher, and a roster called "Today's practice" holding just the players in Pitching, Catching and Hitting, so "Who's up?" offers only them. Maybe and Not here aren't included.</p>

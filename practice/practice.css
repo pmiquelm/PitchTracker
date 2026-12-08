@@ -85,9 +85,6 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 .hb p,.hb li{margin:0 0 8px;max-width:64ch}
 .hb ul{padding-left:20px;margin:0 0 8px}
 .ex{background:var(--bg);border-radius:8px;padding:10px 14px;font-size:15px}
-.sw input{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:14px;background:var(--rule);position:relative;margin:0;cursor:pointer;transition:background .15s}
-.sw input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:left .15s}
-.sw input:checked{background:var(--l)}.sw input:checked::after{left:21px}
 .fl h3{color:var(--ink)}
 .fx{font-size:14px;color:var(--mute)}
 .d-l .fx{font-size:inherit;color:inherit;font-style:italic}
@@ -136,7 +133,7 @@ h1{font-size:clamp(30px,5vw,44px)}
 /* summary card */
 .card{background:var(--card);border:1px solid var(--rule);border-radius:12px}
 .summary{margin-top:16px;padding:16px;max-width:560px;display:grid;gap:12px}
-.stats{display:grid;grid-template-columns:repeat(3,auto) 1fr;align-items:start;gap:8px 24px}
+.stats{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;align-items:start;gap:8px 24px}
 .stats:empty{display:none}
 .stats div{display:grid}
 .stats b{font:700 28px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -151,10 +148,9 @@ h1{font-size:clamp(30px,5vw,44px)}
 .wide{justify-content:center;width:100%;font-size:17px;min-height:48px}
 .rec-note{margin:-4px 0 0;text-align:center}
 /* settings */
-.set{display:grid;grid-template-columns:repeat(4,minmax(0,8.5em)) auto auto;align-items:end;gap:12px;margin-top:16px}
+.set{display:grid;grid-template-columns:repeat(5,minmax(0,8.5em)) auto;align-items:end;gap:12px;margin-top:16px}
 .set label{display:grid;font-size:13px;color:var(--mute);gap:4px}
 .set select,.set input:not([type=checkbox]){width:100%}
-.set .sw{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:16px;cursor:pointer}
 .set .link{justify-self:start;font-size:15px}
 /* board chips */
 .chip .nm{overflow-wrap:anywhere;line-height:1.3}
@@ -167,7 +163,7 @@ h1{font-size:clamp(30px,5vw,44px)}
   .zone{min-height:0}.zone ol{min-height:48px}
   .duty{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.rd{grid-template-columns:1fr}.rd time{font-size:26px}
-  .set{grid-template-columns:repeat(2,minmax(0,1fr))}.set .sw{grid-column:1/-1}
-  .stats{gap:8px 14px}.stats b{font-size:22px}.stats span{line-height:1.25}
+  .set{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats{gap:8px 10px}.stats b{font-size:22px}.stats span{line-height:1.25}
   .chip{padding:6px 8px 6px 12px;gap:6px}}
-@media(prefers-reduced-motion:reduce){.zone,.sw input,.sw input::after{transition:none}}
+@media(prefers-reduced-motion:reduce){.zone{transition:none}}
