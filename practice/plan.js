@@ -4,7 +4,8 @@
 
 // zones: { pitch: [id], catch: [id], hit: [id] } in board order.
 // settings: { groups: 'auto' | number, cycles: number, face: number (different pitchers each hitter should face) }
-export function plan(zones, settings) {
+// sides: { id: 'if' | 'of' } from the club app's profile positions, to keep infielders and outfielders together.
+export function plan(zones, settings, sides = {}) {
   const P = zones.pitch || [], C = zones.catch || [], H = zones.hit || [];
   const all = [...P, ...C, ...H], F = [...P, ...C];
   let G = settings.groups === 'auto' || settings.groups == null ? Math.max(2, P.length || 3) : +settings.groups;
@@ -19,8 +20,13 @@ export function plan(zones, settings) {
   const idx = new Map(all.map((id, i) => [id, i]));
   const want = Math.min(L, new Set(duty.map((d) => d.p)).size);
 
-  // Groups are hitters only, dealt out in turn. Each group hits live L times; one group per round.
-  const groups = Array.from({ length: G }, (_, g) => H.filter((_, i) => i % G === g));
+  // Groups are hitters only: infielders first, then players with no known side, then outfielders
+  // (board order within each), cut into G runs whose sizes differ by at most one. So infielders
+  // and outfielders share a group only when the numbers force it. Each group hits live L times.
+  const rank = (id) => (sides[id] === 'if' ? 0 : sides[id] === 'of' ? 2 : 1);
+  const Hs = H.map((id, i) => [id, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([id]) => id);
+  const groups = [];
+  for (let g = 0, k = 0; g < G; g++) { const n = Math.floor(Hs.length / G) + (g < Hs.length % G ? 1 : 0); groups.push(Hs.slice(k, k += n)); }
   const w = (g) => Math.max(1, groups[g].length);
   const mixOf = (rs) => new Set(rs.map((r) => duty[r].p)).size;
   const evalSplit = (gr) => {

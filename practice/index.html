@@ -48,7 +48,7 @@
 
   <div id="planner" hidden>
     <div class="pick">
-      <label for="ev">Practice<select id="ev"></select></label>
+      <label for="ev"><span class="vh">Practice</span><select id="ev"></select></label>
       <button class="btn" id="refresh" type="button" aria-label="Refresh attendance" title="Refresh attendance">↻</button>
       <span class="stamp" id="stamp"></span>
     </div>
@@ -57,8 +57,9 @@
       <div class="stats" id="stats"></div>
       <div id="sum" class="msgs"></div>
       <a class="btn pri wide" id="rec" href="../">Record live BP</a>
-      <p class="muted small rec-note">Opens live BP in PitchTracker with the players in Pitching, Catching and Hitting.</p>
     </div>
+    <details class="setbox" id="setbox">
+    <summary><b>Settings</b> <span id="setline" class="muted"></span></summary>
     <div class="set">
       <label for="groups">Groups<select id="groups"></select></label>
       <label for="cycles">Times through<select id="cycles"></select></label>
@@ -67,8 +68,8 @@
       <label for="mins">Min per round<input id="mins" type="number" min="3" max="60" step="1"></label>
       <button class="link" id="reset" type="button">Start over</button>
     </div>
+    </details>
     <div class="board" id="board"></div>
-    <p class="note">Drag a name by its handle, or tap a name and then tap a column. Order in Pitching and Catching sets who goes first.</p>
   </div>
 </section>
 <div id="results" hidden>
@@ -77,7 +78,7 @@
   <section class="band">
     <h2>Who does what</h2>
     <div class="scroll"><table id="grid"></table></div>
-    <p class="legend"><span class="lg-l">Live at bat</span><span class="lg-k">Cage</span><span class="lg-p">Pitching</span><span class="lg-c">Catching</span></p>
+    <p class="legend"><span class="lg-l">L live at bat</span><span class="lg-k">· cage</span><span class="lg-p">P pitching</span><span class="lg-c">C catching</span></p>
   </section>
 </div>
 </main>
@@ -98,7 +99,7 @@
       <li><b>Hitting</b>: hitters only.</li>
     </ul>
     <p>Your changes are kept for that practice on this phone. If someone changes their answer in the club app afterwards, <b>Refresh</b> moves them to where their new answer puts them; everyone else stays where you put them. <b>Start over</b> goes back to the attendance as it is. Use <b>Add a player</b> for a guest who isn't in the club app.</p>
-    <p>Drag with a mouse, or drag the ⋮⋮ handle on a phone. You can also tap a name, then tap a column. With the keyboard, arrow left/right moves a name between columns and up/down changes its order.</p>
+    <p><b>Not here</b> is folded away: tap <b>Show</b> to see who's in it. Drag with a mouse, or drag the ⋮⋮ handle on a phone. You can also tap a name, then tap a column. With the keyboard, arrow left/right moves a name between columns and up/down changes its order.</p>
     <h3>2. How many rounds</h3>
     <p>One round per group. By default there is one group per pitcher (at least 2), so each pitcher throws one round. Pick a number under <b>Groups</b> to change it: more groups means smaller live groups and more rounds.</p>
     <p><b>Times through</b> is how many live rounds each player gets: with 2, every group hits live twice, so there are twice as many rounds. Start time and minutes per round set the clock times.</p>
@@ -109,7 +110,7 @@
     <p class="ex">3 pitchers, 3 groups, 2 times through (6 rounds): each pitcher throws 2 rounds in a row.</p>
     <p>If there are more pitchers than rounds, the ones at the bottom of the list don't pitch and just hit. With nobody in Pitching, a coach throws.</p>
     <h3>4. Forming the groups</h3>
-    <p>Groups are made of hitters only, dealt out in turn so the sizes differ by at most one. Each round, one group hits live; with one time through, Group A hits in round 1, Group B in round 2, and so on.</p>
+    <p>Groups are made of hitters only, with sizes that differ by at most one. Infielders are kept together and outfielders are kept together, so they only share a group when the numbers force it. Players with no field position in their club-app profile fill in between. The board marks them <b>IF</b> or <b>OF</b>, from the first field position in their profile (1B, 2B, 3B, SS or Infield; LF, CF, RF or Outfield). Each round, one group hits live; with one time through, Group A hits in round 1, Group B in round 2, and so on.</p>
     <p>With more times through, the page tries the ways of sharing the rounds out between the groups (every way, when there aren't too many) and keeps the one where, in this priority: every group sees at least as many different pitchers as Pitchers faced asks for; nobody faces the same pitcher twice (as long as there are enough pitchers); and a group doesn't hit live twice in a row.</p>
     <h3>5. Pitchers and catchers</h3>
     <p>Pitchers and catchers aren't in a group. Each of them gets the same number of live rounds as everyone else, picked from the rounds when they're free: against as many different pitchers as they can face, joining the smallest live groups, and not twice in a row. A pitcher doesn't hit live in the round just before his turn to pitch, so he can warm up, unless there's no other way. That comes before letting him face different pitchers. They show in the round list after the group, as "Group A + 2".</p>
@@ -126,7 +127,7 @@
       <li><b>Sizes.</b> Groups G = the Groups setting, or on Auto max(2, |P|), using 3 if nobody is pitching; then clamped to 1–8. Pitchers faced k = the setting (1 up to |P|, at most 6). Live rounds per player L = max(Times through, k). Rounds N = G × L.</li>
       <li><b>Duty.</b> For each round r and each list X (P, then C) with n people: if n ≥ N the person on duty is X[r]; otherwise X[⌊r·n / N⌋]. This gives each person one unbroken stretch, longer stretches going to people higher in the list. An empty P means a coach pitches; an empty C means nobody catches.</li>
       <li><b>Target variety.</b> want = min(L, number of different pitchers on duty across all rounds; a coach counts as one).</li>
-      <li><b>Hitter groups.</b> Hitter number i (from 0, in board order) goes into group i mod G. Groups are never changed after this; only their rounds are chosen.</li>
+      <li><b>Hitter groups.</b> H is sorted: infielders, then hitters with no known side, then outfielders, keeping board order within each. The sorted list is cut into G runs, the first |H| mod G of them one longer. Groups are never changed after this; only their rounds are chosen.</li>
       <li><b>Splitting the rounds.</b> A split gives each group exactly L of the N rounds, each round to exactly one group. Its cost, summed over groups g with weight w = max(1, hitters in g) and m = number of different pitchers in g's rounds:
         <ul>
           <li>w × 10 000 × max(0, k − m)</li>

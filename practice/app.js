@@ -7,12 +7,13 @@ import { buildBpHandoff } from '../js/handoff.js';
 const KEY = 'practice-planner:v1';
 const MANUAL = 'manual';
 const ZONE_INFO = {
-  pitch: ['Pitching', 'Throws in this order'],
-  catch: ['Catching', 'Catch in this order'],
+  pitch: ['Pitching', ''],
+  catch: ['Catching', ''],
   hit: ['Hitting', ''],
   maybe: ['Maybe', ''],
   out: ['Not here', ''],
 };
+const SIDE = { if: 'IF', of: 'OF' };
 const STATE_LABEL = { in: '', maybe: 'maybe', out: 'out', '': 'no reply', guest: 'guest' };
 
 // ---------- saved state (this browser only) ----------
@@ -159,18 +160,25 @@ function chip(id, k, i) {
   const label = store.manual && p.state === 'guest' ? '' : STATE_LABEL[p.state] ?? '';
   const show = label && !(k === 'maybe' && p.state === 'maybe');
   const sub = p.comment || '';
+  const side = k === 'hit' || k === 'maybe' || k === 'out' ? SIDE[p.side] || '' : '';
   return `<li><button type="button" class="chip${sel === id ? ' sel' : ''}" data-id="${esc(id)}" aria-pressed="${sel === id}">`
     + (k === 'pitch' || k === 'catch' ? `<span class="ord">${i + 1}</span>` : '')
-    + `<span class="nm">${esc(p.name || '?')}${show || sub ? `<small>${show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : ''}${show && sub ? ' · ' : ''}${esc(sub)}</small>` : ''}</span>`
+    + `<span class="nm">${esc(p.name || '?')}${side ? `<i class="sd sd-${p.side}">${side}</i>` : ''}${show || sub ? `<small>${show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : ''}${show && sub ? ' · ' : ''}${esc(sub)}</small>` : ''}</span>`
     + '<span class="grip" aria-hidden="true">⋮⋮</span></button></li>';
 }
 function renderBoard() {
   $('board').innerHTML = ZONES.map((k) => `<section class="zone z-${k}${sel ? ' target' : ''}" data-z="${k}">
-    <header><h3>${ZONE_INFO[k][0]}</h3><span class="n">${zones[k].length}</span></header>
-    <ol>${zones[k].map((id, i) => chip(id, k, i)).join('')}</ol>
+    <header><h3>${ZONE_INFO[k][0]}</h3><span class="n">${zones[k].length}</span>${k === 'out' && zones.out.length ? `<button type="button" class="fold" aria-expanded="${!!store.openOut}">${store.openOut ? 'Hide' : 'Show'}</button>` : ''}</header>
+    <ol${k === 'out' && !store.openOut ? ' hidden' : ''}>${zones[k].map((id, i) => chip(id, k, i)).join('')}</ol>
     ${ZONE_INFO[k][1] ? `<div class="hint">${ZONE_INFO[k][1]}</div>` : ''}
     ${k === 'hit' ? '<form class="add" id="addf"><input id="addn" placeholder="Add a player" aria-label="Add a player" autocomplete="off"><button class="btn" type="submit">Add</button></form>' : ''}
   </section>`).join('');
+}
+
+// One line that says what the folded settings are set to.
+function renderSettingsLine(pl, face) {
+  const st = store.settings;
+  $('setline').textContent = [st.groups === 'auto' ? `Auto groups (${pl.G})` : `${pl.G} groups`, `${pl.L}× through`, face > 1 ? `faces ${face} pitchers` : '', `${startOf()} start`, `${st.mins} min`].filter(Boolean).join(' · ');
 }
 
 function render() {
@@ -179,7 +187,9 @@ function render() {
   const st = store.settings;
   const maxFace = Math.max(1, Math.min(6, zones.pitch.length));
   const face = Math.min(st.face || 1, maxFace);
-  const pl = plan(zones, { ...st, face });
+  const sides = Object.fromEntries([...people.values()].filter((p) => p.side).map((p) => [p.id, p.side]));
+  const pl = plan(zones, { ...st, face }, sides);
+  renderSettingsLine(pl, face);
   const gs = $('groups');
   gs.innerHTML = `<option value="auto">Auto (${autoGroups(zones.pitch.length)})</option>` + [2, 3, 4, 5, 6].map((n) => `<option>${n}</option>`).join('');
   gs.value = String(st.groups);
@@ -200,6 +210,8 @@ function render() {
   const faces = (rs) => {
     const c = new Map();
     rs.forEach((r) => { const p = pl.duty[r].p; c.set(p, (c.get(p) || 0) + 1); });
+    const np = zones.pitch.length;
+    if (np > 1 && c.size === np && [...c.values()].every((k) => k === 1)) return np === 2 ? 'both pitchers' : `all ${np} pitchers`;
     return [...c].map(([id, k]) => (id ? nm(id) : 'Coach') + (k > 1 ? ' ×' + k : '')).join(', ');
   };
   const rlist = (rs) => (rs.length ? 'round' + (rs.length > 1 ? 's ' : ' ') + and(rs.map((r) => r + 1)) : 'no rounds');
@@ -232,22 +244,28 @@ function render() {
     return (p ? `<span class="tag t-p">pitches ${p}</span>` : '') + (c ? `<span class="tag t-c">catches ${c}</span>` : '');
   };
   const many = pl.L > 1 && zones.pitch.length;
-  $('grps').innerHTML = !n ? '<p class="muted">The groups appear here.</p>' : pl.groups.map((g, i) => `<div class="grp"><h3>Group ${letter(i)}</h3><p>Live in ${rlist(pl.gr[i])} · ${g.length} hitter${g.length === 1 ? '' : 's'}${many ? `<br>Faces ${faces(pl.gr[i])}` : ''}</p><ul>${g.length ? g.map((id) => `<li>${nm(id)}</li>`).join('') : '<li class="muted">No hitters</li>'}</ul></div>`).join('')
-    + (pl.floaters.length ? `<div class="grp fl"><h3>Pitchers and catchers</h3><p>Not in a group: they join the live hitters when they're free</p><ul>${pl.floaters.map((f) => `<li>${nm(f.id)}${tag(f.id)}<br><span class="fx">${f.rounds.length ? `Live in ${rlist(f.rounds)}${many ? ' · faces ' + faces(f.rounds) : ''}` : '<span class="warn">No live round</span>'}</span></li>`).join('')}</ul></div>` : '');
-  $('rounds').innerHTML = !n ? '' : pl.rounds.map((r) => `<li class="rd"><div><time>${at(r.n)}</time><div class="rn">Round ${r.n + 1}</div></div><div class="duty">
-    <div class="d-p"><b>Pitching</b>${r.p ? nm(r.p) : 'Coach'}</div><div class="d-c"><b>Catching</b>${r.c ? nm(r.c) : 'Nobody'}</div>
-    <div class="d-l"><b>Live: Group ${letter(r.g)}${r.ex.length ? ' + ' + r.ex.length : ''}</b>${list(r.grp)}${r.ex.length ? `<span class="fx">${r.grp.length ? ' + ' : ''}${r.ex.map(nm).join(', ')}</span>` : ''}</div><div class="d-k"><b>Cage</b>${list(r.cage)}</div></div></li>`).join('');
+  const sideOf = (g) => {
+    const s = new Set(g.map((id) => people.get(id)?.side).filter(Boolean));
+    return s.size === 2 ? 'infield + outfield' : s.has('if') ? 'infield' : s.has('of') ? 'outfield' : '';
+  };
+  const rshort = (rs) => (rs.length ? 'R' + rs.map((r) => r + 1).join(', ') : 'no rounds');
+  $('grps').innerHTML = !n ? '<p class="muted">The groups appear here.</p>' : pl.groups.map((g, i) => `<div class="grp"><h3>Group ${letter(i)}${sideOf(g) ? ` <span class="gs">${sideOf(g)}</span>` : ''}</h3><p>Live ${rshort(pl.gr[i])}${many ? ` · faces ${faces(pl.gr[i])}` : ''}</p><ul>${g.length ? g.map((id) => `<li>${nm(id)}</li>`).join('') : '<li class="muted">No hitters</li>'}</ul></div>`).join('')
+    + (pl.floaters.length ? `<div class="grp fl"><h3>Pitchers and catchers</h3><ul>${pl.floaters.map((f) => `<li>${nm(f.id)}${tag(f.id)} <span class="fx">${f.rounds.length ? `live ${rshort(f.rounds)}${many ? ' · faces ' + faces(f.rounds) : ''}` : '<span class="warn">no live round</span>'}</span></li>`).join('')}</ul></div>` : '');
+  $('rounds').innerHTML = !n ? '' : pl.rounds.map((r) => `<li class="rd"><div class="rt"><time>${at(r.n)}</time><span>R${r.n + 1}</span></div><div class="rb">
+    <div class="duo"><span class="d-p"><b>P</b>${r.p ? nm(r.p) : 'Coach'}</span><span class="d-c"><b>C</b>${r.c ? nm(r.c) : 'Nobody'}</span></div>
+    <div class="d-l"><b>${letter(r.g)}${r.ex.length ? '+' + r.ex.length : ''}</b>${list(r.grp)}${r.ex.length ? `<span class="fx">${r.grp.length ? ' + ' : ''}${r.ex.map(nm).join(', ')}</span>` : ''}</div>
+    <div class="d-k">Cage: ${list(r.cage) || '–'}</div></div></li>`).join('');
   const rows = pl.all.map((id) => {
     let live = 0;
     const cells = pl.rounds.map((r) => {
       if (r.p === id) return '<td class="P">P</td>';
       if (r.c === id) return '<td class="C">C</td>';
-      if (r.live.includes(id)) { live++; return '<td class="L">Live</td>'; }
-      return '<td class="K">Cage</td>';
+      if (r.live.includes(id)) { live++; return '<td class="L">L</td>'; }
+      return '<td class="K">·</td>';
     }).join('');
-    return `<tr><td>${nm(id)}</td>${cells}<td class="tot">${live}</td></tr>`;
+    return `<tr><th scope="row">${nm(id)}</th>${cells}<td class="tot">${live}</td></tr>`;
   });
-  $('grid').innerHTML = !n ? '' : `<thead><tr><th>Player</th>${pl.rounds.map((r) => `<th>R${r.n + 1}<br>${at(r.n)}</th>`).join('')}<th>Live</th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  $('grid').innerHTML = !n ? '' : `<thead><tr><th></th>${pl.rounds.map((r) => `<th>${r.n + 1}<small>${at(r.n)}</small></th>`).join('')}<th>Live</th></tr></thead><tbody>${rows.join('')}</tbody>`;
 }
 
 // Into the app's live BP setup with the planned players (js/handoff.js).
@@ -337,6 +355,7 @@ boardEl.addEventListener('pointerup', (e) => {
 });
 boardEl.addEventListener('pointercancel', () => { drag?.g?.remove(); drag = null; render(); });
 boardEl.addEventListener('click', (e) => {
+  if (e.target.closest('.fold') && !sel) { store.openOut = !store.openOut; save(); renderBoard(); return; }
   const c = e.target.closest('.chip');
   if (c) {
     if (c.dataset.dragged) return;

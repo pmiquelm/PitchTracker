@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plan, clock } from '../practice/plan.js';
-import { cleanToken, rosterFrom, defaultZones, mergeZones, clubClient, eventLabel, CLIENT_ID } from '../practice/club.js';
+import { rolesOf, cleanToken, rosterFrom, defaultZones, mergeZones, clubClient, eventLabel, CLIENT_ID } from '../practice/club.js';
 
 const names = (pre, n) => Array.from({ length: n }, (_, i) => pre + (i + 1));
 const liveCount = (pl, id) => pl.rounds.filter((r) => r.live.includes(id)).length;
@@ -68,6 +68,27 @@ test('pitchers faced: each hitter faces that many different pitchers, with times
     assert.deepEqual(pl.few, []);
   }
   assert.equal(plan({ pitch: ['P1'], catch: [], hit: ['H1'] }, { groups: 2, cycles: 1, two: true }).L, 2, 'old saved settings still work');
+});
+
+test('hitter groups keep infielders and outfielders apart as far as the numbers allow', () => {
+  const H = ['O1', 'I1', 'U1', 'O2', 'I2', 'U2', 'I3', 'O3'];
+  const sides = { I1: 'if', I2: 'if', I3: 'if', O1: 'of', O2: 'of', O3: 'of' };
+  const pl = plan({ pitch: ['P1', 'P2'], catch: ['C1'], hit: H }, { groups: 2, cycles: 1 }, sides);
+  const bySide = (g) => g.map((id) => (sides[id] || '?')[0]).join('');
+  assert.deepEqual(pl.groups.map(bySide).sort(), ['?ooo', 'iii?'].sort());
+  const three = plan({ pitch: ['P1'], catch: [], hit: H }, { groups: 3, cycles: 1 }, sides);
+  assert.deepEqual(three.groups.map((g) => g.length).sort(), [2, 3, 3]);
+  assert.ok(three.groups.every((g) => !(g.some((id) => sides[id] === 'if') && g.some((id) => sides[id] === 'of'))), 'no group mixes them');
+  // Without positions the groups are runs of the board order.
+  assert.deepEqual(plan({ pitch: [], catch: [], hit: ['A', 'B', 'C', 'D'] }, { groups: 2, cycles: 1 }).groups.flat().sort(), ['A', 'B', 'C', 'D']);
+});
+
+test('rolesOf: pitcher, catcher, and infield or outfield from the first field position', () => {
+  assert.deepEqual(rolesOf({ position: ['1', '3'] }), { p: true, c: false, side: 'if' });
+  assert.deepEqual(rolesOf({ position: ['2', '10'] }), { p: false, c: true, side: 'of' });
+  assert.deepEqual(rolesOf({ position: ['6', '8'] }), { p: false, c: false, side: 'if' });
+  assert.deepEqual(rolesOf({ position: ['12'] }), { p: false, c: false, side: '' });
+  assert.deepEqual(rolesOf({}), { p: false, c: false, side: '' });
 });
 
 test('a pitcher avoids hitting live right before his turn when he can', () => {
