@@ -144,10 +144,10 @@ a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 /* summary card */
 .card{background:var(--card);border:1px solid var(--rule);border-radius:var(--radius)}
 .summary{margin-top:10px;padding:12px;max-width:560px;display:grid;gap:8px}
-.stats{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:8px 24px}
+.stats{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;align-items:start;gap:0 clamp(6px,2.5vw,24px)}
 .stats:empty{display:none}
 .stats div{display:grid}
-.stats b{font:700 28px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats b{font:700 clamp(15px,5vw,28px)/1.1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stats span{font-size:12px;color:var(--mute);margin-top:2px}
 .msgs{display:grid;gap:6px}
 .msgs p{margin:0;font-size:15px;line-height:1.4;padding-left:26px;position:relative}
@@ -184,6 +184,6 @@ a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 }
 @media(max-width:600px){
   .set{grid-template-columns:repeat(3,minmax(0,1fr))}.set label{font-size:.8rem}.set select,.set input{min-height:40px;padding:.4rem .5rem;font-size:16px}
-  .stats{gap:8px 10px}.stats b{font-size:22px}.stats span{line-height:1.25}
+  .stats span{font-size:11px;line-height:1.25}
 }
 @media(prefers-reduced-motion:reduce){.zone{transition:none}}
