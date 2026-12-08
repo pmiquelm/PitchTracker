@@ -10,8 +10,8 @@ const ZONE_INFO = {
   pitch: ['Pitching', 'Throws in this order'],
   catch: ['Catching', 'Catch in this order'],
   hit: ['Hitting', ''],
-  maybe: ['Maybe', 'Not in the plan'],
-  out: ['Not here', 'Not in the plan'],
+  maybe: ['Maybe', ''],
+  out: ['Not here', ''],
 };
 const STATE_LABEL = { in: '', maybe: 'maybe', out: 'out', '': 'no reply', guest: 'guest' };
 
@@ -220,7 +220,6 @@ function render() {
     else if (pl.L > 1 && pl.want > 1 && pl.groups.some((g) => g.length)) ok(`Every hitter faces ${pl.want === pl.L ? (pl.L === 2 ? 'both pitchers' : 'a different pitcher each time') : pl.want + ' different pitchers'}.`);
     if (!zones.pitch.length) info('Nobody is pitching, so a coach throws.');
   }
-  if (zones.maybe.length) info(`${zones.maybe.length} maybe${zones.maybe.length === 1 ? '' : 's'} not in the plan.`);
   $('sum').innerHTML = msgs.join('');
   renderRecordLink();
 

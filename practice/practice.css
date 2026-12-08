@@ -116,10 +116,8 @@ a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 .hb code{overflow-wrap:anywhere}
 /* header */
 h1{font-size:clamp(30px,5vw,44px)}
-.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin:-8px 0 10px;font-size:14px}
-.back{color:var(--c);text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
-.back:hover{text-decoration:underline}
-.acct{display:flex;align-items:center;gap:12px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 16px;margin:-8px 0 10px;font-size:14px}
+.acct{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--mute)}
 .acct .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:16em}
 .acct .link{font-size:14px;padding:0}
 .help{flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--mute);color:var(--mute);background:none;font:700 18px/1 system-ui,sans-serif}
