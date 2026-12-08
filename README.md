@@ -17,6 +17,7 @@ its link.
 | **The app** (`/PitchTracker/`) | Recorders, on a phone or iPad | Records pitches, outcomes and live BP; works offline; uploads to the sheet |
 | **The Google Sheet** | You | Holds every pitch (**Pitches**) and plate appearance (**PlateAppearances**), the **Rosters** you type in, and, if you transcribe scoresheets, **PlayByPlay** with **video timestamps** |
 | **The team dashboard** (`/PitchTracker/dashboard/`) | The team, read-only | Games with their video, box scores and win probability; hitters and pitchers, alone or compared with the team; leaderboards |
+| **The practice planner** (`/PitchTracker/practice/`) | Coaches | Plans live batting practice: reads who is coming from the club's attendance app (app.berlinskylarks.de, with the coach's own login, read only), then splits the team into hitting groups and shows who pitches, catches, hits live and hits in the cage each round. Its **?** explains the rotation rules, down to the exact algorithm |
 
 There is no server of our own: the app and the dashboard are plain files on GitHub Pages, and a small Google Apps
 Script attached to the sheet receives the pitches and answers the dashboard.
@@ -107,7 +108,8 @@ same. Details: [7.8](docs/HOW-IT-WORKS.md#78-the-camera-pitch-speeds-and-a-strea
 ### 1. Host the app (GitHub Pages, free)
 
 On GitHub: **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save**. After a
-minute the app is at `https://<your-user>.github.io/PitchTracker/` and the dashboard at `…/PitchTracker/dashboard/`.
+minute the app is at `https://<your-user>.github.io/PitchTracker/`, the dashboard at `…/PitchTracker/dashboard/` and the
+practice planner at `…/PitchTracker/practice/`.
 
 ### 2. Connect the Google Sheet
 

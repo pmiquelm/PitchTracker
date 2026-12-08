@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2f7d32">
+  <!-- Its own lockdown, separate from the app's and the dashboard's: own files only, and data only
+       from the club's attendance app (read only). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://app.berlinskylarks.de; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Practice planner · PitchTracker</title>
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <link rel="stylesheet" href="practice.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+<section class="band">
+  <div class="top">
+    <div class="ttl"><h1>Live BP rotations</h1><button class="help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button></div>
+    <div class="acct" id="acct"></div>
+  </div>
+
+  <!-- Shown until the page has a working club-app login. -->
+  <div class="login" id="login" hidden>
+    <h2>Log in to the club app</h2>
+    <p>The page reads who is coming to each practice from the club app (app.berlinskylarks.de) with your login. It only reads, and the login stays on this device.</p>
+    <form id="pwform" class="lf">
+      <label for="email">Email<input id="email" type="email" autocomplete="username" required></label>
+      <label for="pw">Password<input id="pw" type="password" autocomplete="current-password" required></label>
+      <button class="btn pri" type="submit">Log in</button>
+    </form>
+    <details id="tokbox">
+      <summary>I sign in with Google: use a token instead</summary>
+      <p>Google sign-in only works on the club app itself. Copy your login token from there (see <b>?</b>, "The club app") and paste it here.</p>
+      <form id="tokform" class="lf">
+        <label for="tok">Token<input id="tok" type="password" autocomplete="off" spellcheck="false" required></label>
+        <button class="btn pri" type="submit">Use token</button>
+      </form>
+    </details>
+    <p class="err" id="loginerr" role="alert"></p>
+    <p><button class="link" id="manual" type="button">Plan without the club app</button></p>
+  </div>
+
+  <div id="planner" hidden>
+    <div class="pick">
+      <label for="ev">Practice<select id="ev"></select></label>
+      <button class="btn" id="refresh" type="button">Refresh</button>
+      <span class="stamp" id="stamp"></span>
+    </div>
+    <p class="err" id="everr" role="alert"></p>
+    <p class="sub" id="sum"></p>
+    <div class="set">
+      <label for="groups">Groups<select id="groups"></select></label>
+      <label for="cycles">Times through<select id="cycles"><option>1</option><option>2</option><option>3</option></select></label>
+      <label class="sw" for="two"><input type="checkbox" id="two" role="switch"><span>Face 2 pitchers</span></label>
+      <label for="start">Start<input id="start" type="time"></label>
+      <label for="mins">Min per round<input id="mins" type="number" min="3" max="60" step="1"></label>
+      <button class="btn" id="reset" type="button">Start over</button>
+    </div>
+    <div class="board" id="board"></div>
+    <p class="note">Drag a name by its handle, or tap a name and then tap a column. Order in Pitching and Catching sets who goes first.</p>
+  </div>
+</section>
+<div id="results" hidden>
+  <section class="band"><h2>Groups</h2><div class="groups" id="grps"></div></section>
+  <section class="band"><h2>Round by round</h2><ol class="rounds" id="rounds"></ol></section>
+  <section class="band">
+    <h2>Who does what</h2>
+    <div class="scroll"><table id="grid"></table></div>
+    <p class="legend"><span class="lg-l">Live at bat</span><span class="lg-k">Cage</span><span class="lg-p">Pitching</span><span class="lg-c">Catching</span></p>
+  </section>
+</div>
+</main>
+<dialog id="helpd" aria-labelledby="helpt">
+  <div class="hd"><h2 id="helpt">How the rotations work</h2><button class="btn" id="helpx" type="button">Close</button></div>
+  <div class="hb">
+    <h3>The idea</h3>
+    <p>Practice is split into rounds. Each round has one pitcher and one catcher, one group of hitters taking live at-bats, and everyone else hitting in the cage. Every player, pitchers and catchers included, gets the same number of live rounds.</p>
+    <h3>1. Who's here and what they do</h3>
+    <p>Pick a practice at the top. The board fills itself from the club app's attendance:</p>
+    <ul>
+      <li>Players who said they're coming go to <b>Pitching</b> or <b>Catching</b> if that's a position in their club-app profile (pitcher first, if both), otherwise to <b>Hitting</b>.</li>
+      <li>Maybes go to <b>Maybe</b>, players who said no or haven't answered to <b>Not here</b>. Neither column is part of the plan: drag someone out of it to include them.</li>
+    </ul>
+    <p>Move a name between columns to change their job:</p>
+    <ul>
+      <li><b>Pitching</b> and <b>Catching</b>: these players work the live rounds, in the order listed (top goes first). When they're not working, they hit like everyone else.</li>
+      <li><b>Hitting</b>: hitters only.</li>
+    </ul>
+    <p>Your changes are kept for that practice on this phone. If someone changes their answer in the club app afterwards, <b>Refresh</b> moves them to where their new answer puts them; everyone else stays where you put them. <b>Start over</b> goes back to the attendance as it is. Use <b>Add a player</b> for a guest who isn't in the club app.</p>
+    <p>Drag with a mouse, or drag the ⋮⋮ handle on a phone. You can also tap a name, then tap a column. With the keyboard, arrow left/right moves a name between columns and up/down changes its order.</p>
+    <h3>2. How many rounds</h3>
+    <p>One round per group. By default there is one group per pitcher (at least 2), so each pitcher throws one round. Pick a number under <b>Groups</b> to change it: more groups means smaller live groups and more rounds.</p>
+    <p><b>Times through</b> is how many live rounds each player gets: with 2, every group hits live twice, so there are twice as many rounds. Start time and minutes per round set the clock times.</p>
+    <p><b>Face 2 pitchers</b> makes sure each hitter's live rounds are against at least two different pitchers. Turning it on sets Times through to at least 2, since one live round can only be against one pitcher.</p>
+    <h3>3. Who's on duty each round</h3>
+    <p>The rounds of the whole practice are shared out among the pitchers as evenly as possible, and anyone who works more than one round does them back to back, never on and off. If the split can't be even, the people at the top of the list get the longer stretch. Catchers are shared out the same way.</p>
+    <p class="ex">3 rounds, 2 catchers: the first catches rounds 1–2, the second catches round 3.</p>
+    <p class="ex">3 pitchers, 3 groups, 2 times through (6 rounds): each pitcher throws 2 rounds in a row.</p>
+    <p>If there are more pitchers than rounds, the ones at the bottom of the list don't pitch and just hit. With nobody in Pitching, a coach throws.</p>
+    <h3>4. Forming the groups</h3>
+    <p>Groups are made of hitters only, dealt out in turn so the sizes differ by at most one. Each round, one group hits live; with one time through, Group A hits in round 1, Group B in round 2, and so on.</p>
+    <p>With more times through, the page tries the ways of sharing the rounds out between the groups (every way, when there aren't too many) and keeps the one where, in this priority: with Face 2 pitchers on, every group sees at least two different pitchers; nobody faces the same pitcher twice (as long as there are enough pitchers); and a group doesn't hit live twice in a row.</p>
+    <h3>5. Pitchers and catchers</h3>
+    <p>Pitchers and catchers aren't in a group. Each of them gets the same number of live rounds as everyone else, picked from the rounds when they're free: against as many different pitchers as they can face, joining the smallest live groups, and not twice in a row. A pitcher doesn't hit live in the round just before his turn to pitch, so he can warm up, unless there's no other way. That comes before letting him face different pitchers. They show in the round list after the group, as "Group A + 2".</p>
+    <p class="ex">2 pitchers, 2 catchers, 8 hitters, Face 2 pitchers on: two groups of 4 each face both pitchers. The first pitcher and catcher hit in rounds 3–4, the second pair in rounds 1–2.</p>
+    <p>A pitcher can never face himself, so with only 2 pitchers each of them faces just the other one. That's expected and isn't flagged.</p>
+    <p>Everyone who isn't pitching, catching or hitting live that round is in the cage.</p>
+    <h3>6. Checking it's fair</h3>
+    <p>The line under the title says whether everyone hits live the same number of times. The <b>Who does what</b> grid shows every player's job each round, with their live count in the last column.</p>
+    <p>If someone is on duty every round (say, one catcher and several groups), they can't hit live. The page warns you in red. Add another catcher or pitcher, or change the number of groups. It also warns if a group would only see one pitcher with Face 2 pitchers on, or would face a pitcher twice.</p>
+    <h3>Technical: the algorithm, exactly</h3>
+    <p>This is precisely what the page computes. Same roster and settings give the same plan every time (the search below uses a fixed random seed). Rounds are numbered from 0 here; the page shows them from 1.</p>
+    <p><b>Inputs.</b> P = the Pitching list, C = the Catching list, H = the Hitting list, each in board order. Maybe and Not here are ignored.</p>
+    <ol class="tech">
+      <li><b>Sizes.</b> Groups G = the Groups setting, or on Auto max(2, |P|), using 3 if nobody is pitching; then clamped to 1–8. Live rounds per player L = Times through, raised to at least 2 if Face 2 pitchers is on. Rounds N = G × L.</li>
+      <li><b>Duty.</b> For each round r and each list X (P, then C) with n people: if n ≥ N the person on duty is X[r]; otherwise X[⌊r·n / N⌋]. This gives each person one unbroken stretch, longer stretches going to people higher in the list. An empty P means a coach pitches; an empty C means nobody catches.</li>
+      <li><b>Target variety.</b> want = min(L, number of different pitchers on duty across all rounds; a coach counts as one).</li>
+      <li><b>Hitter groups.</b> Hitter number i (from 0, in board order) goes into group i mod G. Groups are never changed after this; only their rounds are chosen.</li>
+      <li><b>Splitting the rounds.</b> A split gives each group exactly L of the N rounds, each round to exactly one group. Its cost, summed over groups g with weight w = max(1, hitters in g) and m = number of different pitchers in g's rounds:
+        <ul>
+          <li>w × 10 000 if Face 2 pitchers is on and m &lt; 2</li>
+          <li>w × 2 000 × (want − m)</li>
+          <li>w × 3 for each pair of g's rounds that are next to each other</li>
+          <li>0.1 × |gap − G| for each gap between g's consecutive rounds (so live rounds sit about a pass apart)</li>
+        </ul>
+        Lowest cost wins. The starting split is the plain one, group g in rounds g, G+g, 2G+g, …, and a later split replaces it only if strictly cheaper.</li>
+      <li><b>Search.</b> If L = 1 the plain split is used. Otherwise, if the number of possible splits, N! / ((L!)<sup>G</sup> · G!), is at most 30 000, every split is tried. Above that, a local search: 12 runs (the first from the best split so far, the others from a random shuffle), each doing 3 000 steps that swap one round between two random groups and keep the swap if the cost doesn't rise. Random numbers come from a Park–Miller generator seeded with 12345. No new run starts once the best split has cost below 1.</li>
+      <li><b>Naming.</b> Groups are lettered A, B, C… in the order of their first live round.</li>
+      <li><b>Pitchers and catchers.</b> Each person in P or C is placed one at a time: fewest free rounds first (free = not pitching or catching), ties in board order. Their number of live rounds is k = min(L, free rounds); can = min(k, different pitchers in their free rounds). Every set of k free rounds is tried, with cost:
+        <ul>
+          <li>30 000 if it includes the round just before one of their own pitching stretches (warm-up)</li>
+          <li>10 000 × (can − different pitchers in the set)</li>
+          <li>20 × the number already hitting live in each chosen round (the group plus anyone placed before)</li>
+          <li>15 for each pair of chosen rounds next to each other</li>
+        </ul>
+        The cheapest set wins (on a tie, the one with the earliest rounds), and those rounds' live counts go up by one before the next person is placed.</li>
+      <li><b>Each round.</b> Live = that round's group plus the pitchers and catchers placed in it. Cage = everyone else who isn't pitching or catching that round.</li>
+      <li><b>Warnings.</b> Red when: a pitcher or catcher gets fewer than L live rounds; Face 2 pitchers is on with fewer than 2 pitchers; with the switch on and at least 2 pitchers, a group with hitters sees fewer than 2 different pitchers; a group with hitters sees fewer than want different pitchers (a repeat). Pitchers and catchers facing someone twice is shown on their card but not flagged.</li>
+    </ol>
+    <h3>The club app</h3>
+    <p>Attendance comes from the club app at app.berlinskylarks.de. The page asks it for the practices from today on, each practice's answers (in, out, maybe, and any comment), and the members of its teams, to list who hasn't answered. It never changes anything there. Every request carries the header <code>X-Client: skylarks-practice-planner/0.1</code> so the app's operators can tell these requests apart.</p>
+    <p><b>Logging in.</b> With email and password, the page asks the club app for a login token, exactly as the app itself does. If you sign in to the club app with Google, use a token instead. To copy it on a phone: make a bookmark whose address is</p>
+    <pre><code>javascript:(()=&gt;{try{prompt('Token',JSON.parse(localStorage.pocketbase_auth).token)}catch(e){alert('Not found')}})()</code></pre>
+    <p>then open the club app (logged in), and pick that bookmark from the address bar. Copy what it shows and paste it here. On a computer, the same text is in the browser's developer tools, Local Storage, <code>pocketbase_auth</code>.</p>
+    <p>The token is your own login: keep it private. The page renews it each time you open it; <b>Log out</b> removes it from this device, and changing your club-app password ends it everywhere.</p>
+    <h3>Saving</h3>
+    <p>The login, your settings and your board for each practice are kept in this browser only. The last attendance loaded for each practice is kept too, so the page still shows it without signal; <b>Refresh</b> gets the latest.</p>
+  </div>
+</dialog>
+</body>
+</html>
