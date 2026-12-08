@@ -9,7 +9,8 @@
 --radius:14px;--cond:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-html{background:var(--brand)}
+/* Nothing may make the page wider than the phone: if anything did, iOS would zoom the whole page out and it would slide sideways. */
+html{background:var(--brand);overflow-x:clip}
 body{background:var(--bg);color:var(--ink);font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;min-height:100vh}
 .band{padding:16px max(2vw,16px) 8px;max-width:1240px;margin:0 auto}
 main{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
@@ -134,7 +135,7 @@ a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 /* summary card */
 .card{background:var(--card);border:1px solid var(--rule);border-radius:var(--radius)}
 .summary{margin-top:16px;padding:16px;max-width:560px;display:grid;gap:12px}
-.stats{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;align-items:start;gap:8px 24px}
+.stats{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:8px 24px}
 .stats:empty{display:none}
 .stats div{display:grid}
 .stats b{font:700 28px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
