@@ -20,7 +20,7 @@
 <section class="band">
   <div class="top">
     <div class="ttl"><h1>Live BP rotations</h1><button class="help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button></div>
-    <div class="acct" id="acct"></div>
+    <div class="acct"><span id="acct"></span><a class="link" href="../">PitchTracker app</a></div>
   </div>
 
   <!-- Shown until the page has a working club-app login. -->
@@ -52,6 +52,7 @@
     </div>
     <p class="err" id="everr" role="alert"></p>
     <p class="sub" id="sum"></p>
+    <p class="go"><a class="btn pri" id="rec" href="../">Record live BP</a><span class="muted small">Opens live BP in PitchTracker with the players in Pitching, Catching and Hitting.</span></p>
     <div class="set">
       <label for="groups">Groups<select id="groups"></select></label>
       <label for="cycles">Times through<select id="cycles"><option>1</option><option>2</option><option>3</option></select></label>
@@ -141,6 +142,9 @@
       <li><b>Each round.</b> Live = that round's group plus the pitchers and catchers placed in it. Cage = everyone else who isn't pitching or catching that round.</li>
       <li><b>Warnings.</b> Red when: a pitcher or catcher gets fewer than L live rounds; Face 2 pitchers is on with fewer than 2 pitchers; with the switch on and at least 2 pitchers, a group with hitters sees fewer than 2 different pitchers; a group with hitters sees fewer than want different pitchers (a repeat). Pitchers and catchers facing someone twice is shown on their card but not flagged.</li>
     </ol>
+    <h3>Recording live BP</h3>
+    <p><b>Record live BP</b> opens PitchTracker's live BP setup with this practice filled in: the session ID (the practice's date plus -BP), the first pitcher, and a roster called "Today's practice" holding just the players in Pitching, Catching and Hitting, so "Who's up?" offers only them. Maybe and Not here aren't included.</p>
+    <p>The app matches each name to the sheet's rosters, so stats join the same player as before: first exactly (ignoring case and accents), then by the same last name and first-name initial when that can only be one player. A player found on no roster is recorded under the club app's name, and the setup screen lists who that is. The team name is the roster most of the players are on. Nothing is recorded until you tap <b>Start live BP</b> there.</p>
     <h3>The club app</h3>
     <p>Attendance comes from the club app at app.berlinskylarks.de. The page asks it for the practices from today on, each practice's answers (in, out, maybe, and any comment), and the members of its teams, to list who hasn't answered. It never changes anything there. Every request carries the header <code>X-Client: skylarks-practice-planner/0.1</code> so the app's operators can tell these requests apart.</p>
     <p><b>Logging in.</b> With email and password, the page asks the club app for a login token, exactly as the app itself does. If you sign in to the club app with Google, use a token instead. To copy it on a phone: make a bookmark whose address is</p>

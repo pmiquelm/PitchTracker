@@ -433,6 +433,32 @@ const OUT = process.argv[2];
   await waitFor(c, /Player N \(0\)/);
   await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
   await c.waitForSelector('text=2026-11-20-HAWKS @ EAGLES');
+  // ---- Practice planner -> live BP: only the planned players, matched to the sheet's roster
+  await c.click('[data-act=plan-practice]');
+  await c.waitForURL(/\/practice\/$/); await c.click('#manual');
+  for (const n of ['Player N', 'player c', 'Plyr Kid', 'Player A']) { await c.fill('#addn', n); await c.press('#addn', 'Enter'); }
+  await c.focus('.z-hit .chip:has-text("Player N")'); await c.keyboard.press('ArrowLeft'); await c.keyboard.press('ArrowLeft');
+  await c.waitForSelector('.z-pitch .chip:has-text("Player N")');
+  await c.screenshot({ path: OUT + '/19b-practice.png' });
+  await c.click('#rec');
+  // A connected browser tab reloads to keep the setup link in the address: the plan survives that
+  await c.waitForSelector('#bp-setup');
+  assert.ok(!c.url().includes('#bp='), 'the plan is taken out of the address');
+  assert.equal(await c.inputValue('select[name=t0_roster]'), 'p');
+  assert.equal(await c.inputValue('input[name=t0_team]'), 'Eagles', 'team of the roster the players are on');
+  assert.equal(await c.inputValue('input[name=t0_pitcher]'), 'Player N');
+  assert.match(await c.inputValue('input[name=gameId]'), /^\d{4}-\d{2}-\d{2}-BP$/);
+  assert.match(await c.textContent('#roster-choice-0'), /recorded under the club app's name: Plyr Kid/);
+  await c.screenshot({ path: OUT + '/19c-practice-bp-setup.png' });
+  await c.click('#bp-setup [type=submit]');
+  await c.waitForSelector('.group-whoup');
+  assert.deepEqual(await c.locator('.whoup button span:first-child').allTextContents(), ['#3 Player C', 'Plyr Kid', '#1 Player A'], 'only the planned players, pitcher aside');
+  await c.click('[data-act=menu]'); await c.click('dialog [data-act=exit]');
+  // A tampered link is ignored
+  await c.goto('about:blank');
+  await c.goto('http://localhost:8765/#bp=' + encodeURIComponent('{"v":1,"d":"2026-12-08","p":["<img src=x>"],"n":0}'));
+  await c.waitForSelector('text=practice link isn’t valid');
+  assert.equal(await c.locator('#bp-setup').count(), 0);
   await coach.close();
   // ---- Live score: a live game shows runs and bases, and sends its state for the camera after every tap
   const liveCtx = await browser.newContext({ ...devices['iPhone 14'] });

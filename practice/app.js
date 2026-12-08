@@ -1,7 +1,8 @@
 // Practice planner page: club-app login, practice picker, the drag board and the rotation plan.
 // The plan itself is practice/plan.js; talking to the club app is practice/club.js.
 import { plan, clock, autoGroups } from './plan.js';
-import { clubClient, cleanToken, eventLabel, berlinTime, mergeZones, ZONES, ClubError } from './club.js';
+import { clubClient, cleanToken, eventLabel, berlinTime, berlinDate, mergeZones, ZONES, ClubError } from './club.js';
+import { buildBpHandoff } from '../js/handoff.js';
 
 const KEY = 'practice-planner:v1';
 const MANUAL = 'manual';
@@ -154,7 +155,7 @@ function renderStamp() {
 
 function chip(id, k, i) {
   const p = people.get(id) || {};
-  const label = STATE_LABEL[p.state] ?? '';
+  const label = store.manual && p.state === 'guest' ? '' : STATE_LABEL[p.state] ?? '';
   const show = label && !(k === 'maybe' && p.state === 'maybe');
   const sub = p.comment || '';
   return `<li><button type="button" class="chip${sel === id ? ' sel' : ''}" data-id="${esc(id)}" aria-pressed="${sel === id}">`
@@ -213,6 +214,7 @@ function render() {
   }
   if (zones.maybe.length) s += ` ${zones.maybe.length} maybe${zones.maybe.length === 1 ? '' : 's'} not in the plan.`;
   $('sum').innerHTML = s;
+  renderRecordLink();
 
   const span = (id, f) => {
     const r = pl.duty.map((d, i) => (d[f] === id ? i + 1 : 0)).filter(Boolean);
@@ -239,6 +241,22 @@ function render() {
     return `<tr><td>${nm(id)}</td>${cells}<td class="tot">${live}</td></tr>`;
   });
   $('grid').innerHTML = !n ? '' : `<thead><tr><th>Player</th>${pl.rounds.map((r) => `<th>R${r.n + 1}<br>${at(r.n)}</th>`).join('')}<th>Live</th></tr></thead><tbody>${rows.join('')}</tbody>`;
+}
+
+// Into the app's live BP setup with the planned players (js/handoff.js).
+function renderRecordLink() {
+  const a = $('rec');
+  const ids = [...zones.pitch, ...zones.catch, ...zones.hit];
+  const ev = curEvent();
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  a.href = '../' + buildBpHandoff({
+    date: (ev && berlinDate(ev.starttime)) || today,
+    team: ev?.expand?.team?.name || '',
+    players: ids.map((id) => people.get(id)?.name || ''),
+    pitchers: zones.pitch.length,
+  });
+  a.setAttribute('aria-disabled', String(!ids.length));
 }
 
 // ---------- editing the board ----------

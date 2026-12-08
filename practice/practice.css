@@ -118,6 +118,12 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 .login summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .btn.pri{background:var(--l);border-color:var(--l);color:#fff;font-weight:600}
 .link{background:none;border:0;padding:8px 0;min-height:44px;color:var(--c);text-decoration:underline;font-size:15px}
+.go{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+a.btn.pri{color:#fff}
+a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+.small{font-size:13px}
+.acct .link{font-size:14px}
 .err{color:var(--p);font-weight:600;margin:8px 0 0}
 .err:empty{display:none}
 .pick{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:16px 0 8px}

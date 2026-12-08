@@ -17,7 +17,7 @@ its link.
 | **The app** (`/PitchTracker/`) | Recorders, on a phone or iPad | Records pitches, outcomes and live BP; works offline; uploads to the sheet |
 | **The Google Sheet** | You | Holds every pitch (**Pitches**) and plate appearance (**PlateAppearances**), the **Rosters** you type in, and, if you transcribe scoresheets, **PlayByPlay** with **video timestamps** |
 | **The team dashboard** (`/PitchTracker/dashboard/`) | The team, read-only | Games with their video, box scores and win probability; hitters and pitchers, alone or compared with the team; leaderboards |
-| **The practice planner** (`/PitchTracker/practice/`) | Coaches | Plans live batting practice: reads who is coming from the club's attendance app (app.berlinskylarks.de, with the coach's own login, read only), then splits the team into hitting groups and shows who pitches, catches, hits live and hits in the cage each round. Its **?** explains the rotation rules, down to the exact algorithm |
+| **The practice planner** (`/PitchTracker/practice/`) | Coaches | Plans live batting practice: reads who is coming from the club's attendance app (app.berlinskylarks.de, with the coach's own login, read only), then splits the team into hitting groups and shows who pitches, catches, hits live and hits in the cage each round. Its **?** explains the rotation rules, down to the exact algorithm. **Record live BP** opens the app's live BP setup with just those players (the app's home screen has a **Plan practice** button to get there) |
 
 There is no server of our own: the app and the dashboard are plain files on GitHub Pages, and a small Google Apps
 Script attached to the sheet receives the pitches and answers the dashboard.

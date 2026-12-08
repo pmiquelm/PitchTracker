@@ -27,6 +27,11 @@ export function berlinTime(s) {
   if (isNaN(d)) return '';
   return new Intl.DateTimeFormat('en-GB', { timeZone: BERLIN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 }
+// "2026-12-08", the practice's date in Berlin.
+export function berlinDate(s) {
+  const d = parseDate(s);
+  return isNaN(d) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: BERLIN, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
 // "Tue 8 Dec · 19:30 · Training (Team 1)"
 export function eventLabel(ev) {
   const d = parseDate(ev.starttime);

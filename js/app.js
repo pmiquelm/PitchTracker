@@ -12,6 +12,7 @@ import {
 import { findByName, findByNumber, rosterForTeam } from './roster.js';
 import { backupJSON, exportCSV, exportPaCSV, importBackup } from './backup.js';
 import { buildSetupLink, buildViewerLink, buildCameraCode, decodeConnect, isSetupLinkHash, isValidScriptUrl, sheetCode } from './connect.js';
+import { isBpHandoffHash, parseBpHandoff, matchPlayers } from './handoff.js';
 import qrcodegen from './vendor/qrcodegen.js';
 
 const app = document.getElementById('app');
@@ -149,6 +150,7 @@ async function showHome() {
       <div class="new-buttons">
         <button class="big primary" data-act="new">＋ New game</button>
         <button class="big" data-act="new-bp">＋ Live BP</button>
+        <button class="big" data-act="plan-practice">Plan practice ↗</button>
       </div>
       <h2>Games</h2>
       <ul class="list" id="game-list">
@@ -170,6 +172,7 @@ async function showHome() {
     const act = btn.dataset.act;
     if (act === 'new') showSetup();
     else if (act === 'new-bp') showBpSetup();
+    else if (act === 'plan-practice') location.href = 'practice/';
     else if (act === 'open') showTracker(btn.dataset.key);
     else if (act === 'settings') showSettings();
     else if (act === 'more-games') toggleMoreGames(btn);
@@ -549,9 +552,11 @@ async function showSetup() {
 }
 
 // Live BP: one team, its own pitchers against its own hitters, batters picked as they come up.
-async function showBpSetup() {
+// `plan` comes from the practice planner (js/handoff.js): its players become the session's roster,
+// matched to the sheet's rosters where they can be, and the form is filled in for the coach to check.
+async function showBpSetup(plan = null) {
   app.classList.remove('tracker-mode');
-  const today = localDate();
+  const today = plan?.date || localDate();
   let { rosters, fetchedAt } = await db.getRosters();
   const connected = !!settingsCache.url;
   app.innerHTML = `
@@ -586,7 +591,24 @@ async function showBpSetup() {
   let chosen = null;
   let rosterError = connected ? null : '';
   let loading = connected;
+  // The planner's players, as the sheet's rosters have them where found.
+  let practice = null, unmatched = [], usePractice = !!plan;
+  const matchPractice = () => {
+    if (!plan) return;
+    const m = matchPlayers(plan.players, rosters);
+    practice = { name: `Practice ${plan.date}`, players: m.players };
+    unmatched = m.unmatched;
+    const team = form.querySelector('[name="t0_team"]');
+    const pitcher = form.querySelector('[name="t0_pitcher"]');
+    if (!team.dataset.edited) team.value = m.roster?.name || plan.team || 'Team';
+    if (!pitcher.dataset.edited) pitcher.value = plan.pitchers ? m.players[0].name : '';
+    if (usePractice) chosen = practice;
+  };
+  if (plan) {
+    for (const n of ['t0_team', 't0_pitcher']) form.querySelector(`[name="${n}"]`).addEventListener('input', (e) => { e.target.dataset.edited = '1'; });
+  }
   const draw = () => {
+    matchPractice();
     const status = document.getElementById('roster-status');
     if (status) {
       status.innerHTML = `<span class="small ${rosterError ? 'roster-error' : 'muted'}">${loading ? 'Loading rosters…'
@@ -595,13 +617,15 @@ async function showBpSetup() {
         : 'No rosters yet. Fill in the <b>Rosters</b> tab of the sheet, then refresh.'}</span>
         <button type="button" data-act="refresh-rosters" ${loading ? 'disabled' : ''}>↻ Rosters</button>`;
     }
-    if (chosen) chosen = rosters.find((r) => r.name === chosen.name) || null;
-    document.getElementById('roster-choice-0').innerHTML = rosters.length ? `
+    if (chosen && chosen !== practice) chosen = rosters.find((r) => r.name === chosen.name) || null;
+    document.getElementById('roster-choice-0').innerHTML = rosters.length || practice ? `
       <label>Roster <span class="muted">(the batters to pick from)</span>
         <select name="t0_roster">
           <option value="">— type names as they come up —</option>
+          ${practice ? `<option value="p" ${chosen === practice ? 'selected' : ''}>Today's practice (${practice.players.length} players)</option>` : ''}
           ${rosters.map((r, i) => `<option value="${i}" ${r === chosen ? 'selected' : ''}>${esc(r.name)} (${r.players.length})</option>`).join('')}
-        </select></label>` : '';
+        </select></label>
+      ${practice && chosen === practice && unmatched.length ? `<p class="muted small">Not on the sheet's rosters, so recorded under the club app's name: ${unmatched.map(esc).join(', ')}</p>` : ''}` : '';
     document.getElementById('roster-lists-0').innerHTML = rosterDatalist('roster-list-0', chosen?.players);
     drawPitchers();
   };
@@ -634,9 +658,10 @@ async function showBpSetup() {
     if (e.target.name === 't0_pitcher') { drawPitchers(); return; }
     if (e.target.name !== 't0_roster') return;
     const before = chosen;
-    chosen = rosters[e.target.value] || null;
+    usePractice = e.target.value === 'p';
+    chosen = usePractice ? practice : rosters[e.target.value] || null;
     const team = form.querySelector('[name="t0_team"]');
-    if (chosen && [before?.name, ''].includes(team.value.trim())) team.value = chosen.name;
+    if (chosen && chosen !== practice && [before?.name, ''].includes(team.value.trim())) team.value = chosen.name;
     draw();
   });
   app.onclick = (e) => {
@@ -2074,6 +2099,14 @@ async function boot() {
   if (!settingsCache.deviceId) await updateSettings({ deviceId: uuid() });
   // The link stays in the address bar on purpose: iOS keeps it when the page is
   // added to the Home Screen, so the installed app connects on first launch too.
+  // A plan from the practice planner: take it out of the address first (the setup-link step
+  // below can reload the page with another address), and open it once the app is up.
+  let bpPlan = null;
+  if (isBpHandoffHash(location.hash)) {
+    bpPlan = location.hash;
+    try { sessionStorage.setItem('pt-bp', bpPlan); } catch { /* used directly below */ }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   if (isSetupLinkHash(location.hash)) await connectFromLink(location.hash, { fromUrl: true });
   if (await keepLinkInAddress()) { location.reload(); return; }
   // Android Back during a game: close an open dialog, or go back to the games list.
@@ -2092,6 +2125,12 @@ async function boot() {
   window.addEventListener('appinstalled', () => { installPrompt = null; });
   initSync();
   await showHome();
+  try { bpPlan = sessionStorage.getItem('pt-bp') || bpPlan; sessionStorage.removeItem('pt-bp'); } catch { /* keep bpPlan */ }
+  if (bpPlan) {
+    const plan = parseBpHandoff(bpPlan);
+    if (plan) await showBpSetup(plan);
+    else toast('That practice link isn’t valid, so it was ignored.', 'error');
+  }
   try {
     const msg = sessionStorage.getItem('pt-toast');
     if (msg) { sessionStorage.removeItem('pt-toast'); toast(esc(msg)); }
