@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#2f7d32">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123d2c" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b2a1e" media="(prefers-color-scheme: dark)">
   <!-- Its own lockdown, separate from the app's and the dashboard's: own files only, and data only
        from the club's attendance app (read only). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://app.berlinskylarks.de; base-uri 'none'; form-action 'none'; object-src 'none'">
@@ -16,10 +17,13 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
+<header class="bar">
+  <h1>Live BP rotations</h1>
+  <button class="icon help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button>
+  <span id="acct" class="acct"></span>
+</header>
 <main>
 <section class="band">
-  <div class="bar"><span id="acct" class="acct"></span></div>
-  <div class="ttl"><h1>Live BP rotations</h1><button class="help" id="helpb" type="button" aria-label="How it works" title="How it works">?</button></div>
 
   <!-- Shown until the page has a working club-app login. -->
   <div class="login" id="login" hidden>
