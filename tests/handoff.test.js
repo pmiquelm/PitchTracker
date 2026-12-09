@@ -55,6 +55,18 @@ test('matching: exact (case and accents aside), then last name + initial when un
   assert.deepEqual(m.unmatched, ['Neu Nora']);
 });
 
+test('matching: a missing middle name still matches, when nobody else fits', () => {
+  const r = [{ name: 'S', players: [{ number: '5', name: 'Vohmann Jaiden Stevens' }, { number: '6', name: 'Mai Duc Khang' }, { number: '7', name: 'Tournoux Syan' }] }];
+  const m = matchPlayers(['Vohmann Jaiden', 'Mai Khang', 'Tournoux - Aladinian Syan'], r);
+  assert.deepEqual(m.players.map((p) => p.number), ['5', '6', '7']);
+  assert.deepEqual(m.unmatched, []);
+  // Two players it could be: no match.
+  const two = [{ name: 'S', players: [{ number: '1', name: 'Vohmann Jaiden Stevens' }, { number: '2', name: 'Vohmann Jaiden Paul' }] }];
+  assert.deepEqual(matchPlayers(['Vohmann Jaiden'], two).unmatched, ['Vohmann Jaiden']);
+  // A different first name: no match.
+  assert.deepEqual(matchPlayers(['Vohmann Kai'], r).unmatched, ['Vohmann Kai']);
+});
+
 test('matching never guesses between two possible players', () => {
   // Two roster players fit "Leidinger F…"? No: Max and Fritz differ. But two planned names that fit
   // the same roster player both stay unmatched.
