@@ -57,20 +57,26 @@ export function parseBpHandoff(hash) {
 // ---------- matching club-app names to the sheet's rosters ----------
 const norm = (s) => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const words = (s) => norm(s).split(' ').filter(Boolean);
-// "Hirt Bappi" ~ "Hirt Baptist", "Perez Aslay" ~ "Perez Portal Aslay": same first word (the last
-// name) and same initial of the last word (the first name).
+// Two names that may be the same person: same first word (the last name), and either the same
+// initial of the last word ("Hirt Bappi" ~ "Hirt Baptist", "Perez Aslay" ~ "Perez Portal Aslay"),
+// or every other word of one is in the other ("Vohmann Jaiden" ~ "Vohmann Jaiden Stevens").
 const loose = (s) => { const w = words(s); return w.length > 1 ? w[0] + ' ' + w.at(-1)[0] : ''; };
+const within = (a, b) => a.length > 1 && a.slice(1).every((x) => b.slice(1).includes(x));
+function fits(x, y) {
+  const a = words(x), b = words(y);
+  if (a.length < 2 || b.length < 2 || a[0] !== b[0]) return false;
+  return loose(x) === loose(y) || within(a, b) || within(b, a);
+}
 
 function matchIn(names, roster) {
   const players = roster?.players || [];
   const out = names.map((name) => players.find((p) => norm(p.name) === norm(name)) || null);
   names.forEach((name, i) => {
     if (out[i]) return;
-    const k = loose(name);
-    if (!k) return;
-    const hits = players.filter((p) => loose(p.name) === k && !out.includes(p));
-    const rivals = names.filter((n, j) => !out[j] && loose(n) === k);
-    if (hits.length === 1 && rivals.length === 1) out[i] = hits[0]; // only when it can't be someone else
+    const hits = players.filter((p) => !out.includes(p) && fits(name, p.name));
+    if (hits.length !== 1) return;
+    const rivals = names.filter((n, j) => !out[j] && fits(n, hits[0].name));
+    if (rivals.length === 1) out[i] = hits[0]; // only when it can't be someone else
   });
   return out;
 }
