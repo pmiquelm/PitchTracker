@@ -83,12 +83,31 @@ test('hitter groups keep infielders and outfielders apart as far as the numbers 
   assert.deepEqual(plan({ pitch: [], catch: [], hit: ['A', 'B', 'C', 'D'] }, { groups: 2, cycles: 1 }).groups.flat().sort(), ['A', 'B', 'C', 'D']);
 });
 
-test('rolesOf: pitcher, catcher, and infield or outfield from the first field position', () => {
-  assert.deepEqual(rolesOf({ position: ['1', '3'] }), { p: true, c: false, side: 'if' });
-  assert.deepEqual(rolesOf({ position: ['2', '10'] }), { p: false, c: true, side: 'of' });
-  assert.deepEqual(rolesOf({ position: ['6', '8'] }), { p: false, c: false, side: 'if' });
-  assert.deepEqual(rolesOf({ position: ['12'] }), { p: false, c: false, side: '' });
-  assert.deepEqual(rolesOf({}), { p: false, c: false, side: '' });
+test('an infield pitcher throws to outfielders and hits with infielders', () => {
+  const H = ['I1', 'I2', 'I3', 'O1', 'O2', 'O3'];
+  const sides = { I1: 'if', I2: 'if', I3: 'if', O1: 'of', O2: 'of', O3: 'of', PI: 'if', PO: 'of', CI: 'if' };
+  const pl = plan({ pitch: ['PI', 'PO'], catch: ['CI'], hit: H }, { groups: 2, cycles: 1 }, sides);
+  checkBasics(pl);
+  for (const r of pl.rounds) assert.ok(pl.gside[r.g] && sides[r.p] !== pl.gside[r.g], `round ${r.n}: ${r.p} pitches to the ${pl.gside[r.g]} group`);
+  for (const f of pl.floaters) for (const r of f.rounds) assert.equal(pl.gside[pl.rounds[r].g], sides[f.id], `${f.id} hits with own side`);
+  // Facing different pitchers comes first: twice through with 2 pitchers, each group faces both.
+  const two = plan({ pitch: ['PI', 'PO'], catch: ['CI'], hit: H }, { groups: 2, cycles: 2 }, sides);
+  assert.deepEqual(two.mix, [2, 2]);
+  // 3 groups, 3 pitchers: no pitcher throws to his own side's group.
+  const s3 = { ...sides, I4: 'if', O4: 'of', PU: '' };
+  const three = plan({ pitch: ['PI', 'PO', 'PU'], catch: ['CI'], hit: [...H, 'I4', 'O4', 'U1', 'U2'] }, { groups: 3, cycles: 1 }, s3);
+  for (const r of three.rounds) assert.ok(!s3[r.p] || s3[r.p] !== three.gside[r.g], `${r.p} vs ${three.gside[r.g]}`);
+  // With nobody's side known, the plan is the same as before.
+  const z = { pitch: ['P1', 'P2'], catch: ['C1', 'C2'], hit: names('H', 8) };
+  assert.deepEqual(plan(z, { groups: 'auto', cycles: 2 }, {}).rounds, plan(z, { groups: 'auto', cycles: 2 }).rounds);
+});
+
+test('rolesOf: pitcher, catcher, the side of the first field position, and every side they play', () => {
+  assert.deepEqual(rolesOf({ position: ['1', '3'] }), { p: true, c: false, side: 'if', fields: ['if'] });
+  assert.deepEqual(rolesOf({ position: ['1', '2', '10'] }), { p: true, c: true, side: 'of', fields: ['of'] });
+  assert.deepEqual(rolesOf({ position: ['6', '8'] }), { p: false, c: false, side: 'if', fields: ['if', 'of'] });
+  assert.deepEqual(rolesOf({ position: ['12'] }), { p: false, c: false, side: '', fields: [] });
+  assert.deepEqual(rolesOf({}), { p: false, c: false, side: '', fields: [] });
 });
 
 test('a pitcher avoids hitting live right before his turn when he can', () => {

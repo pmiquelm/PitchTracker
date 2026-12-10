@@ -42,12 +42,13 @@ export function eventLabel(ev) {
 
 // Profile positions: "1" pitcher, "2" catcher (the app's BaseballFieldPosition).
 // Infield or outfield from the first field position listed (3–6 and 11 "Infield" are infield,
-// 7–10 "Outfield" outfield); '' when none is.
+// 7–10 "Outfield" outfield); '' when none is. `fields` has every side they play, in profile order.
 const INFIELD = ['3', '4', '5', '6', '11'], OUTFIELD = ['7', '8', '9', '10'];
 export function rolesOf(user) {
   const p = (user?.position || []).map(String);
   const f = p.find((x) => INFIELD.includes(x) || OUTFIELD.includes(x));
-  return { p: p.includes('1'), c: p.includes('2'), side: f ? (INFIELD.includes(f) ? 'if' : 'of') : '' };
+  const fields = [...new Set(p.map((x) => (INFIELD.includes(x) ? 'if' : OUTFIELD.includes(x) ? 'of' : '')).filter(Boolean))];
+  return { p: p.includes('1'), c: p.includes('2'), side: f ? (INFIELD.includes(f) ? 'if' : 'of') : '', fields };
 }
 const nameOf = (u) => [u?.last_name, u?.first_name].map((x) => String(x || '').trim()).filter(Boolean).join(' ') || String(u?.display_name || u?.username || 'Player');
 
