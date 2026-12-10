@@ -28,12 +28,22 @@ export function plan(zones, settings, sides = {}) {
   const groups = [];
   for (let g = 0, k = 0; g < G; g++) { const n = Math.floor(Hs.length / G) + (g < Hs.length % G ? 1 : 0); groups.push(Hs.slice(k, k += n)); }
   const w = (g) => Math.max(1, groups[g].length);
+  // A group's side: the side most of its hitters with a known side play ('' on a tie or none).
+  const sideOfGroup = (g) => {
+    const n = { if: 0, of: 0 };
+    for (const id of g) if (n[sides[id]] != null) n[sides[id]]++;
+    return n.if > n.of ? 'if' : n.of > n.if ? 'of' : '';
+  };
+  const gside = groups.map(sideOfGroup);
+  // Pitchers throw to the other side's groups when they can (an infielder pitching to outfielders).
+  const sided = P.some((id) => sides[id]) && gside.some(Boolean);
   const mixOf = (rs) => new Set(rs.map((r) => duty[r].p)).size;
   const evalSplit = (gr) => {
     let score = 0;
     gr.forEach((rs, g) => {
       const m = mixOf(rs);
       score += w(g) * (Math.max(0, face - m) * 1e4 + (want - m) * 2e3);
+      if (sided) for (const r of rs) if (gside[g] && sides[duty[r].p] === gside[g]) score += 20;
       const o = [...rs].sort((x, y) => x - y);
       for (let i = 1; i < o.length; i++) {
         if (o[i] === o[i - 1] + 1) score += 3 * w(g);
@@ -44,7 +54,15 @@ export function plan(zones, settings, sides = {}) {
   };
   const fact = (n) => (n < 2 ? 1 : n * fact(n - 1));
   let best = evalSplit(Array.from({ length: G }, (_, g) => Array.from({ length: L }, (_, k) => k * G + g)));
-  if (L > 1 && fact(N) / (fact(L) ** G * fact(G)) <= 30000) {
+  if (sided && fact(N) / fact(L) ** G <= 30000) {
+    // Small setups with sides: every way of giving each group its L rounds.
+    const cnt = new Array(G).fill(0), cur = Array.from({ length: G }, () => []);
+    const rec = (r) => {
+      if (r === N) { const e = evalSplit(cur.map((g) => g.slice())); if (e.score < best.score) best = e; return; }
+      for (let g = 0; g < G; g++) if (cnt[g] < L) { cnt[g]++; cur[g].push(r); rec(r + 1); cur[g].pop(); cnt[g]--; }
+    };
+    rec(0);
+  } else if (!sided && L > 1 && fact(N) / (fact(L) ** G * fact(G)) <= 30000) {
     // Small setups: every way of splitting the rounds between the groups.
     const used = new Array(N).fill(false), cur = [];
     const choose = (start, need, acc, next) => {
@@ -61,7 +79,7 @@ export function plan(zones, settings, sides = {}) {
       used[first] = false;
     };
     rec();
-  } else if (L > 1) {
+  } else if (L > 1 || sided) {
     // Bigger ones: a local search with a fixed seed, so the same input always gives the same plan.
     let seed = 12345;
     const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
@@ -86,7 +104,7 @@ export function plan(zones, settings, sides = {}) {
   // Group A is the first to hit live.
   const ord = [...Array(G).keys()].sort((x, y) => Math.min(...best.gr[x]) - Math.min(...best.gr[y]));
   const gr = ord.map((g) => [...best.gr[g]].sort((x, y) => x - y)), grp = ord.map((g) => groups[g]);
-  const mix = gr.map(mixOf);
+  const mix = gr.map(mixOf), gsd = ord.map((g) => gside[g]);
   const ofRound = Array(N);
   gr.forEach((rs, g) => rs.forEach((r) => { ofRound[r] = g; }));
 
@@ -105,7 +123,11 @@ export function plan(zones, settings, sides = {}) {
     const go = (start, acc) => {
       if (acc.length === k) {
         let sc = (can - mixOf(acc)) * 1e4;
-        for (const r of acc) sc += load[r] * 20 + (warm.has(r) ? 3e4 : 0);
+        for (const r of acc) {
+          sc += load[r] * 20 + (warm.has(r) ? 3e4 : 0);
+          // Hit with your own side's group when you can.
+          if (sides[f.id] && gsd[ofRound[r]] && gsd[ofRound[r]] !== sides[f.id]) sc += 25;
+        }
         for (let i = 1; i < acc.length; i++) if (acc[i] === acc[i - 1] + 1) sc += 15;
         if (sc < bs) { bs = sc; pick = acc.slice(); }
         return;
@@ -124,7 +146,7 @@ export function plan(zones, settings, sides = {}) {
   const short = floaters.filter((f) => f.rounds.length < L);
   const few = face > 1 && P.length >= face ? grp.map((m, g) => (m.length && mix[g] < face ? g : -1)).filter((g) => g >= 0) : [];
   const rep = grp.map((m, g) => (m.length && mix[g] < want ? g : -1)).filter((g) => g >= 0);
-  return { all, G, L, face, duty, gr, mix, groups: grp, floaters, short, few, rep, want, rounds };
+  return { all, G, L, face, duty, gr, mix, groups: grp, gside: gsd, floaters, short, few, rep, want, rounds };
 }
 
 // "17:30" plus n rounds of `mins` minutes, as "HH:MM" (wrapping past midnight).

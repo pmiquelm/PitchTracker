@@ -14,6 +14,14 @@ const ZONE_INFO = {
   out: ['Not here', ''],
 };
 const SIDE = { if: 'IF', of: 'OF' };
+// Little badges for every role in a player's club-app profile: P, C, IF, OF (leaving out the one
+// the column already says).
+function badges(id, skip = '') {
+  const p = people.get(id) || {};
+  const fields = p.fields || (p.side ? [p.side] : []);
+  const r = [p.p && skip !== 'p' ? 'p' : '', p.c && skip !== 'c' ? 'c' : '', ...fields].filter(Boolean);
+  return r.map((x) => `<i class="sd sd-${x}">${x === 'p' ? 'P' : x === 'c' ? 'C' : SIDE[x]}</i>`).join('');
+}
 const STATE_LABEL = { in: '', maybe: 'maybe', out: 'out', '': 'no reply', guest: 'guest' };
 
 // ---------- saved state (this browser only) ----------
@@ -160,10 +168,9 @@ function chip(id, k, i) {
   const label = store.manual && p.state === 'guest' ? '' : STATE_LABEL[p.state] ?? '';
   const show = label && !(k === 'maybe' && p.state === 'maybe');
   const sub = p.comment || '';
-  const side = k === 'hit' || k === 'maybe' || k === 'out' ? SIDE[p.side] || '' : '';
   return `<li><button type="button" class="chip${sel === id ? ' sel' : ''}" data-id="${esc(id)}" aria-pressed="${sel === id}">`
     + (k === 'pitch' || k === 'catch' ? `<span class="ord">${i + 1}</span>` : '')
-    + `<span class="nm">${esc(p.name || '?')}${side ? `<i class="sd sd-${p.side}">${side}</i>` : ''}${show || sub ? `<small>${show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : ''}${show && sub ? ' · ' : ''}${esc(sub)}</small>` : ''}</span>`
+    + `<span class="nm">${esc(p.name || '?')}${badges(id, k === 'pitch' ? 'p' : k === 'catch' ? 'c' : '')}${show || sub ? `<small>${show ? `<span class="st st-${esc(p.state || 'none')}">${esc(label)}</span>` : ''}${show && sub ? ' · ' : ''}${esc(sub)}</small>` : ''}</span>`
     + '<span class="grip" aria-hidden="true">⋮⋮</span></button></li>';
 }
 function renderBoard() {
@@ -244,13 +251,14 @@ function render() {
     return (p ? `<span class="tag t-p">pitches ${p}</span>` : '') + (c ? `<span class="tag t-c">catches ${c}</span>` : '');
   };
   const many = pl.L > 1 && zones.pitch.length;
-  const sideOf = (g) => {
+  const sideOf = (g, i) => {
     const s = new Set(g.map((id) => people.get(id)?.side).filter(Boolean));
-    return s.size === 2 ? 'infield + outfield' : s.has('if') ? 'infield' : s.has('of') ? 'outfield' : '';
+    if (s.size < 2) return s.has('if') ? 'infield' : s.has('of') ? 'outfield' : '';
+    return pl.gside[i] === 'if' ? 'mostly infield' : pl.gside[i] === 'of' ? 'mostly outfield' : 'infield + outfield';
   };
   const rshort = (rs) => (rs.length ? 'R' + rs.map((r) => r + 1).join(', ') : 'no rounds');
-  $('grps').innerHTML = !n ? '<p class="muted">The groups appear here.</p>' : pl.groups.map((g, i) => `<div class="grp"><h3>Group ${letter(i)}${sideOf(g) ? ` <span class="gs">${sideOf(g)}</span>` : ''}</h3><p>Live ${rshort(pl.gr[i])}${many ? ` · faces ${faces(pl.gr[i])}` : ''}</p><ul>${g.length ? g.map((id) => `<li>${nm(id)}</li>`).join('') : '<li class="muted">No hitters</li>'}</ul></div>`).join('')
-    + (pl.floaters.length ? `<div class="grp fl"><h3>Pitchers and catchers</h3><ul>${pl.floaters.map((f) => `<li>${nm(f.id)}${tag(f.id)} <span class="fx">${f.rounds.length ? `live ${rshort(f.rounds)}${many ? ' · faces ' + faces(f.rounds) : ''}` : '<span class="warn">no live round</span>'}</span></li>`).join('')}</ul></div>` : '');
+  $('grps').innerHTML = !n ? '<p class="muted">The groups appear here.</p>' : pl.groups.map((g, i) => `<div class="grp"><h3>Group ${letter(i)}${sideOf(g, i) ? ` <span class="gs">${sideOf(g, i)}</span>` : ''}</h3><p>Live ${rshort(pl.gr[i])}${many ? ` · faces ${faces(pl.gr[i])}` : ''}</p><ul>${g.length ? g.map((id) => `<li>${nm(id)}</li>`).join('') : '<li class="muted">No hitters</li>'}</ul></div>`).join('')
+    + (pl.floaters.length ? `<div class="grp fl"><h3>Pitchers and catchers</h3><ul>${pl.floaters.map((f) => `<li>${nm(f.id)}${badges(f.id, zones.pitch.includes(f.id) ? 'p' : 'c')}${tag(f.id)} <span class="fx">${f.rounds.length ? `live ${rshort(f.rounds)}${many ? ' · faces ' + faces(f.rounds) : ''}` : '<span class="warn">no live round</span>'}</span></li>`).join('')}</ul></div>` : '');
   $('rounds').innerHTML = !n ? '' : pl.rounds.map((r) => `<li class="rd"><div class="rt"><time>${at(r.n)}</time><span>R${r.n + 1}</span></div><div class="rb">
     <div class="duo"><span class="d-p"><b>P</b>${r.p ? nm(r.p) : 'Coach'}</span><span class="d-c"><b>C</b>${r.c ? nm(r.c) : 'Nobody'}</span></div>
     <div class="d-l"><b>${letter(r.g)}${r.ex.length ? '+' + r.ex.length : ''}</b>${list(r.grp)}${r.ex.length ? `<span class="fx">${r.grp.length ? ' + ' : ''}${r.ex.map(nm).join(', ')}</span>` : ''}</div>
