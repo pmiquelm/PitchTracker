@@ -12,6 +12,7 @@
 // (Only in Safari on iPhone and iPad does the address carry the key as well, for Add to Home
 // Screen; the share buttons still leave it out.)
 
+import { h } from '../js/dom.js';
 import { buildViewerLink, decodeViewerLink, isSetupLinkHash, isValidScriptUrl, isViewerLinkHash, sheetCode } from '../js/connect.js';
 import { PITCH_TYPES } from '../js/game.js';
 import {
@@ -81,19 +82,6 @@ let pendingPlace = null; // a place from a shared link, shown once the data is o
 let linkPlay = null; // { game, seq }: the play a shared link points to, until the user moves on
 
 // ---------- small helpers ----------
-
-function h(tag, attrs, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'text') el.textContent = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
-  return el;
-}
 
 function readJson(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }

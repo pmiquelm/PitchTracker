@@ -1,0 +1,41 @@
+/* PitchTracker's palette, shared by the app (css/app.css), the team dashboard (dashboard/dash.css)
+   and the practice planner (practice/practice.css), so the three read as one product. Each page
+   names its own roles from these (the app's --pitch is --blue, the planner's --card is --surface). */
+:root {
+  color-scheme: light dark;
+  --bg: #f3f5f2;
+  --surface: #ffffff;
+  --text: #111a15;
+  --muted: #5b6760;
+  --line: #d5dbd6;
+  --brand: #123d2c;
+  --brand-text: #ffffff;
+  --accent: #1f7a4d;
+  --accent-soft: #e3f1e9;
+  --blue: #2e5fa8;
+  --orange: #b4540f;
+  --red: #d1372b;
+  --ball: #1f6fd1;
+  --warn-bg: #fff1c7;
+  --warn-text: #6b4b00;
+  --radius: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1411;
+    --surface: #18211c;
+    --text: #eef3ef;
+    --muted: #9aa8a0;
+    --line: #2c3832;
+    --brand: #0b2a1e;
+    --accent: #3fae76;
+    --accent-soft: #1c3428;
+    --blue: #5b8fdc;
+    --orange: #f0904a;
+    --red: #ff6b5e;
+    --ball: #5aa2ff;
+    --warn-bg: #3d3212;
+    --warn-text: #ffdf8a;
+  }
+}

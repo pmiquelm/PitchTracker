@@ -14,6 +14,7 @@ import { backupJSON, exportCSV, exportPaCSV, importBackup } from './backup.js';
 import { buildSetupLink, buildViewerLink, buildCameraCode, decodeConnect, isSetupLinkHash, isValidScriptUrl, sheetCode } from './connect.js';
 import { isBpHandoffHash, parseBpHandoff, matchPlayers } from './handoff.js';
 import qrcodegen from './vendor/qrcodegen.js';
+import { esc } from './dom.js';
 
 const app = document.getElementById('app');
 const LINEUP_SIZE = 9;
@@ -31,7 +32,6 @@ const launchAddress = location.origin + location.pathname
   + (location.search ? '?…' : '') + (isSetupLinkHash(location.hash) ? '#c=… (setup link)' : location.hash);
 
 // ---------- helpers ----------
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;

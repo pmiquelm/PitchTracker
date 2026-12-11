@@ -3,6 +3,7 @@
 import { plan, clock, autoGroups } from './plan.js';
 import { clubClient, cleanToken, eventLabel, berlinTime, berlinDate, mergeZones, ZONES, ClubError } from './club.js';
 import { buildBpHandoff } from '../js/handoff.js';
+import { esc } from '../js/dom.js';
 
 const KEY = 'practice-planner:v1';
 const MANUAL = 'manual';
@@ -36,7 +37,6 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } c
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const letter = (i) => String.fromCharCode(65 + i);
 const and = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a.at(-1) : a[0] || '');
 
