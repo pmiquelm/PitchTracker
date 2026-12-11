@@ -51,7 +51,7 @@ There is **no server of our own**: nothing is rented, nothing has to be kept swi
 | **The Google Sheet** | A normal spreadsheet in your Google Drive | **Pitches** (one row per pitch), **PlateAppearances** and the **Rosters** you type in; and, from scoresheets transcribed outside the app, **PlayByPlay** with its **VideoTimes** and **Videos** |
 | **YouTube** | Where the game videos are | Played inside the video timestamps window and the dashboard |
 | **GitHub Actions** (optional) | GitHub's free automation | Runs the tests on every pull request, and deploys the sheet script whenever it changes on `main` (sections 16, 17) |
-| **Other dashboards** (optional) | Looker Studio, the claude.ai dashboard | Read the sheet directly (9.10) |
+| **Other dashboards** (optional) | Looker Studio | Read the sheet directly (9.10) |
 
 ### 1.2 The life of a pitch, in one paragraph
 
@@ -1005,14 +1005,18 @@ the pitch rates of each band; [`speedByGame`](../dashboard/model.js) does it gam
 
 ### 9.6 Win probability
 
-For games in PlayByPlay, [`winprob.js`](../dashboard/winprob.js) is the claude.ai dashboard's run model, ported line for
-line. Both were run side by side on the same games and gave the same numbers to their rounding.
+For games in PlayByPlay, [`winprob.js`](../dashboard/winprob.js) is the run model. It began as a line-for-line port of
+the claude.ai dashboard's (now retired), and has since learned where runners go from this league's own games.
 
 - **Rates.** How often each outcome (out, walk or HBP, single or error, double, triple, home run) and base-running play
   (double play, wild pitch / passed ball / balk, steal, caught stealing or pickoff) happened in this league's games,
   each blended with a typical rate worth 50 chances, so a small sample doesn't swing the model.
 - **Run expectancy.** The model plays a half-inning out one event at a time, giving the runs expected from each base and
-  out state.
+  out state. Where the runners end up after each kind of event, from each base-out state, comes from the play-by-play
+  ([`advances`](../dashboard/winprob.js)), blended with a simple rule worth 10 plays (a single scores a runner from
+  2nd, runners hold on an out, some outs with a runner on 1st are double plays). The model treats every pitcher as
+  average: the runs that actually followed a state (the "observed" column) run higher with runners on, because those
+  innings come mostly against weaker pitchers, so they aren't used to value plays.
 - **Win probability.** From those, the home team's chance of winning from any inning, half, bases, outs and score, with
   the league's rules: 7 innings, the run rule (20 after 3, 15 after 4, 10 after 5 and 6), extra innings starting with
   runners on 1st and 2nd.
@@ -1020,6 +1024,11 @@ line. Both were run side by side on the same games and gave the same numbers to 
   (win probability added, for the batting team, in percentage points) and leverage (1 = an average plate appearance).
   A play with an error is also valued as if it had been made: the batter and pitcher get that, and the fielder is
   charged with the rest.
+- **Linear weights** ([`leagueValues`](../dashboard/model.js)). Each event's average RE24 in the league (blended with
+  the model's own value, worth 20 plate appearances) gives the wOBA weights, scaled so the league's wOBA equals its
+  OBP; from them wRAA and wRC+ (100 = league average). Pitchers get innings pitched, runs charged to the pitcher who
+  let the runner on ([`chargedRuns`](../dashboard/model.js)), RA9 and FIP (its constant makes the league's FIP equal
+  its RA9), from scoresheet games. Unit tests: [`tests/runvalues.test.js`](../tests/runvalues.test.js).
 
 The Games tab shows a summary sentence, the chart (following your team if it played; point at it for the play, tap to
 jump the video), the biggest plays, who moved the game (hitting, running, pitching and fielding), team totals, and the
@@ -1075,8 +1084,8 @@ place before instead of leaving the dashboard; nothing is added to the address. 
 
 - **Looker Studio** (lookerstudio.google.com) connects to the sheet directly: **Create → Data source → Google Sheets →
   Pitches**, a filter `deleted = false`, a control on `session_type`, and **PlateAppearances** as a second source.
-- **The claude.ai dashboard** is a private page on claude.ai that reads the sheet through the Google Sheets connector,
-  with each reader's own Google access (13.8). The team dashboard's numbers follow its definitions.
+- **The claude.ai dashboard** (a private page on claude.ai reading the sheet through the Google Sheets connector) is
+  retired: the team dashboard replaces it (13.8).
 
 ---
 
@@ -1316,10 +1325,9 @@ Two routes put new code live, and both are guarded by who can merge to `main`:
 
 ### 13.8 The claude.ai dashboard
 
-The claude.ai dashboard (9.10) doesn't use the script at all. It is a private page on claude.ai, shared with specific
-people, that reads the sheet through the **Google Sheets connector**: each reader's query runs with **their own** Google
-access, so the sheet must be shared with them. Taking away their sheet access, or their access to the page, cuts them
-off.
+The claude.ai dashboard (9.10) is retired and deleted. It read the sheet through the **Google Sheets connector**, with
+each reader's own Google access, so anyone the sheet was shared with only for it no longer needs that access: check
+the sheet's sharing list.
 
 ### 13.9 Other defences
 
