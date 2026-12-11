@@ -1,12 +1,14 @@
 /* Same look as the app (css/app.css): green header bar, its colours, the system font, rounded
    cards and buttons, small uppercase section headings. Role colours: red pitching, blue catching,
    green live, orange cage. No web fonts: the page loads nothing from other hosts. */
-:root{color-scheme:light dark;
-/* The app's palette (css/app.css) so the planner reads as part of PitchTracker. */
---bg:light-dark(#f3f5f2,#0e1411);--card:light-dark(#fff,#18211c);--ink:light-dark(#111a15,#eef3ef);--mute:light-dark(#5b6760,#9aa8a0);--rule:light-dark(#d5dbd6,#2c3832);
---brand:light-dark(#123d2c,#0b2a1e);--accent:light-dark(#1f7a4d,#3fae76);--sel:light-dark(#e3f1e9,#1c3428);
---p:light-dark(#d1372b,#ff6b5e);--c:light-dark(#2e5fa8,#5b8fdc);--l:var(--accent);--k:light-dark(#b4540f,#f0904a);--m:light-dark(#8a6400,#ffdf8a);
---radius:14px;--cond:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+@import url("../css/tokens.css");
+:root{
+/* The shared palette (css/tokens.css), under the planner's short names. */
+--card:var(--surface);--ink:var(--text);--mute:var(--muted);--rule:var(--line);--sel:var(--accent-soft);
+--p:var(--red);--c:var(--blue);--l:var(--accent);--k:var(--orange);--m:var(--warn-text-strong);
+--warn-text-strong:#8a6400;
+--cond:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--warn-text-strong:#ffdf8a}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 /* Nothing may make the page wider than the phone: if anything did, iOS would zoom the whole page out and it would slide sideways. */

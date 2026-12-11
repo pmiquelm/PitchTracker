@@ -41,9 +41,12 @@ export function backupJSON(game, events) {
   return shareFile(`pitchtracker-${safeName(game.gameId)}-${stamp()}.json`, text, 'application/json');
 }
 
-function csvCell(v) {
-  const s = v === null || v === undefined ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+// A cell a spreadsheet would read as a formula ("=…", "+…", "-…", "@…") starts with an
+// apostrophe instead; numbers ("-3") are left as they are.
+export function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !Number.isFinite(Number(s))) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 function csv(columns, rows) {
@@ -66,15 +69,37 @@ export function exportPaCSV(game, events) {
   return shareFile(`plate-appearances-${safeName(game.gameId)}-${stamp()}.csv`, toPaCSV(events), 'text/csv');
 }
 
+// Checks a backup file's contents before anything of it is stored. Returns the reason it can't be
+// used, or null. Rows may only carry the sheet's own columns, for this game, under the event's id,
+// so a file can't put anything into the sheet that the app wouldn't have written itself.
+export function backupProblem(data) {
+  if (!data || data.format !== FORMAT || !data.game || !Array.isArray(data.events)) return 'Not a PitchTracker backup file';
+  const g = data.game;
+  if (typeof g.key !== 'string' || !g.key || typeof g.gameId !== 'string' || !g.gameId) {
+    return 'The backup file has no valid game';
+  }
+  const rowOk = (row, columns, id) => row === undefined || (row && typeof row === 'object' && !Array.isArray(row)
+    && row.id === id && row.game_id === g.gameId
+    && Object.entries(row).every(([k, v]) => columns.includes(k) && (v === null || ['string', 'number', 'boolean'].includes(typeof v))));
+  for (const e of data.events) {
+    if (!e || typeof e !== 'object' || typeof e.id !== 'string' || !e.id || e.gameKey !== g.key
+      || !Number.isFinite(e.seq) || typeof e.type !== 'string' || !Number.isFinite(e.createdAt)
+      || !rowOk(e.row, PITCH_COLUMNS, e.id) || !rowOk(e.paRow, PA_COLUMNS, e.id)) {
+      return 'The backup file is damaged (an event in it is not valid), so nothing was imported';
+    }
+  }
+  return null;
+}
+
 // Merges a backup file into local storage. Existing events are kept as they are;
 // imported pitches are queued for upload (the sheet ignores duplicates by id).
 export async function importBackup(file) {
-  const data = JSON.parse(await file.text());
-  if (data.format !== FORMAT || !data.game || !Array.isArray(data.events)) {
-    throw new Error('Not a PitchTracker backup file');
-  }
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error('Not a PitchTracker backup file'); }
+  const problem = backupProblem(data);
+  if (problem) throw new Error(problem);
   const existing = await db.getGame(data.game.key);
   if (!existing) await db.putGame(data.game);
-  const added = await db.addMissingEvents(data.events.filter((e) => e.gameKey === data.game.key));
+  const added = await db.addMissingEvents(data.events);
   return { game: data.game, added, newGame: !existing };
 }

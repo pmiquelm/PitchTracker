@@ -114,7 +114,9 @@ practice planner at `…/PitchTracker/practice/`.
 ### 2. Connect the Google Sheet
 
 1. Create a Google Sheet, then **Extensions → Apps Script**.
-2. Delete the sample code, paste in everything from [`apps-script/Code.gs`](apps-script/Code.gs), and save.
+2. Delete the sample code and paste in everything from [`apps-script/Code.gs`](apps-script/Code.gs). Then, with
+   **＋ → Script**, add a file for each of the other `.gs` files in [`apps-script/`](apps-script/) (same name, without
+   `.gs`), and with **＋ → HTML** add `VideoTool` with the contents of `VideoTool.html`. Save.
 3. Choose **`setup`** in the toolbar and click **Run**. Approve the permissions (it's your own script: *Advanced → Go
    to project* if Google warns you). This creates the tabs and the **upload token**: open **Execution log** and copy
    the TOKEN.
@@ -171,7 +173,7 @@ with the script, because an editor can open the script and its keys.
 ### 7. Automatic script updates (optional)
 
 A GitHub Action ([`.github/workflows/deploy-apps-script.yml`](.github/workflows/deploy-apps-script.yml)) deploys
-`Code.gs` whenever it changes on `main`, as a new version of your **existing** deployment, so the address and every
+the files in `apps-script/` whenever they change on `main`, as a new version of your **existing** deployment, so the address and every
 link stay the same. From then on the repository is the source of truth: edits made in the Apps Script editor are
 overwritten.
 
@@ -328,31 +330,30 @@ pitch the camera's radar timed: `pitch_id` (the Pitches row's `id`), `game_id`, 
 No build step and no dependencies: plain HTML, CSS and JavaScript modules.
 
 ```bash
-npm test
+npm ci            # once: installs the linter (dev only; the app has no dependencies)
+npm run check     # lint + unit tests + Python tests
+npm run serve     # serves the folder on port 8765, then in another terminal:
+npm run e2e       # browser tests of the app, dashboard and planner
 ```
 
-```bash
-python3 -m http.server 8765
-```
-
-```bash
-node tests/e2e.cjs /tmp/shots
-```
-
-`npm test` runs the unit tests (Node 18+). The browser test drives the app in Playwright's Chromium against the
-server on port 8765.
+After changing any file the app caches, run `npm run sw-version` (a unit test fails until you do). GitHub runs all of
+this on every pull request ([`.github/workflows/test.yml`](.github/workflows/test.yml)). The browser tests drive
+Playwright's Chromium against the server on port 8765.
 
 | file | role |
 |---|---|
-| `index.html`, `css/app.css`, `js/app.js` | the app's page, styles, screens and UI |
+| `index.html`, `css/app.css`, `js/app.js`, `js/ui/` | the app's page, styles, start-up and screens |
+| `css/tokens.css`, `js/dom.js` | shared palette and HTML helpers (app, dashboard and planner) |
 | `js/game.js` | count, outs, half-inning, outcome and lineup rules (pure; also used by the dashboard) |
 | `js/db.js` | storage on the phone (IndexedDB) |
 | `js/sync.js` | uploads, rosters and the dashboard's viewer key |
 | `js/connect.js` | setup links, dashboard links and the sheet code (pure; also used by the dashboard) |
 | `js/backup.js`, `js/roster.js` | backups and CSV; roster matching |
 | `js/vendor/qrcodegen.js` | QR codes (vendored, pinned by checksum) |
-| `sw.js` | offline cache for the app. **Bump `VERSION` whenever an app file changes** |
-| `dashboard/` | the team dashboard: `dash.js` (page), `model.js` (plays and stats), `winprob.js` (run and win model), `leaders.js` (leaderboards) |
-| `apps-script/Code.gs` | the script in the sheet: uploads, rosters, the dashboard's data, video timestamps. **Bump `VERSION` on every change** |
+| `sw.js` | offline cache for the app. `VERSION` is a hash of the cached files: `npm run sw-version` |
+| `dashboard/` | the team dashboard: `dash.js` (start-up), `ui/` (screens), `model.js` (plays and stats), `winprob.js` (run and win model), `leaders.js` (leaderboards), `adjust.js` (opponent-adjusted rates), `help.js` |
+| `practice/` | the live-BP practice planner |
+| `apps-script/` | the script in the sheet: `Code.gs` (uploads, rosters, keys), `Dashboard.gs`, `Video.gs` + `VideoTool.html`, `Camera.gs`, `Scoresheet.gs`. **Bump `VERSION` in `Code.gs` on every change** |
+| `tools/` | version helpers used by the tests and CI |
 
 Rules for changing the code are in [`CLAUDE.md`](CLAUDE.md) and [guide section 16](docs/HOW-IT-WORKS.md#16-testing-changing-and-releasing).

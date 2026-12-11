@@ -1,43 +1,21 @@
+@import url("tokens.css");
+
 :root {
-  --bg: #f3f5f2;
-  --surface: #ffffff;
-  --text: #111a15;
-  --muted: #5b6760;
-  --line: #d5dbd6;
-  --brand: #123d2c;
-  --brand-text: #ffffff;
-  --accent: #1f7a4d;
-  --ball: #1f6fd1;
-  --strike: #d1372b;
-  --warn-bg: #fff1c7;
-  --warn-text: #6b4b00;
-  --pitch: #2e5fa8;
+  --pitch: var(--blue);
   --zone: #7a4cb0;
   --action: #1f7a4d;
-  --outcome: #b4540f;
+  --outcome: var(--orange);
+  --strike: var(--red);
   --out: #f2b51d;
-  --radius: 14px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1411;
-    --surface: #18211c;
-    --text: #eef3ef;
-    --muted: #9aa8a0;
-    --line: #2c3832;
-    --brand: #0b2a1e;
-    --warn-bg: #3d3212;
-    --warn-text: #ffdf8a;
-    --pitch: #5b8fdc;
+    --accent: #1f7a4d; /* the app keeps its light green on dark */
     --zone: #a77fe0;
     --action: #3fae76;
-    --outcome: #f0904a;
-    --ball: #5aa2ff;
-    --strike: #ff6b5e;
   }
 }
 

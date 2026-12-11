@@ -15,14 +15,13 @@ const OUT = process.argv[2];
   // Every new connection asks first and shows the sheet code
   const accept = async (pg) => { await pg.waitForSelector('text=Connect to this sheet?'); await pg.click('dialog [data-act=yes]'); };
   let serverUp = true;
-  let viewerKeyAsks = 0;
   await ctx.route('https://script.google.com/**', async route => {
     if (!serverUp) return route.abort('internetdisconnected');
     const req = route.request();
     // A script from before rosters answers the roster request like an empty upload
     if (req.method() === 'POST' && ['rosters', 'games'].includes(JSON.parse(req.postData()).action)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'No rows' }) });
     // The home screen fetches the dashboard link in the background
-    if (req.method() === 'POST' && JSON.parse(req.postData()).action === 'viewerKey') { viewerKeyAsks++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 8, key: 'viewer-key-0123456789abcdef' }) }); }
+    if (req.method() === 'POST' && JSON.parse(req.postData()).action === 'viewerKey') { return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 8, key: 'viewer-key-0123456789abcdef' }) }); }
     if (req.method() === 'POST') { const b = JSON.parse(req.postData()); assert.equal(b.token, 'secret-token-1'); received.push(...b.rows); receivedPas.push(...b.pas); }
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, version: 6 }) });
   });
@@ -259,7 +258,7 @@ const OUT = process.argv[2];
   await app2.click('[data-act=paste-connect]'); await accept(app2);
   await app2.waitForFunction(() => !document.querySelector('.connect-box'));
   await app2.locator('[data-act=settings]').click();
-  assert.match(await app2.textContent('.facts'), /App version: v\d+/);
+  assert.match(await app2.textContent('.facts'), /App version: [0-9a-f]{12}/);
   assert.match(await app2.textContent('.facts'), /Opened at: http:\/\/localhost:8765\/$/m);
   // Errors from outside the app ("Script error." with no file) are not shown; the app's own are
   await app2.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' })));
@@ -515,7 +514,7 @@ const OUT = process.argv[2];
   await L.waitForSelector('.live-dot .ok');
   await L.screenshot({ path: OUT + '/21-live-tracker.png' });
   // Undo takes the ball back, in the graphic too
-  await L.click('[data-act=undo]'); st = await lastLive(s => s.balls === 0);
+  await L.click('[data-act=undo]'); await lastLive(s => s.balls === 0);
   // Home run: everyone scores for the away team, bases empty
   await lp('FB', 'IN', 'IN_PLAY'); await L.click('[data-act=tree-cat][data-value=hit]');
   await L.click('[data-act=tree-result][data-value=HR]'); await L.click('[data-act=tree-batted][data-value=fly]');

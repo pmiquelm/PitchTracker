@@ -50,7 +50,7 @@ innings.
 ## Uploading
 
 `scripts/upload.py` posts `{action: "scoresheet", key, game_id, scoresheet: {column: value}, pbp: {header, rows}}`
-to the sheet script (`apps-script/Code.gs` in the PitchTracker repo, version 15 or later). It needs, in the cloud
+to the sheet script (`apps-script/Scoresheet.gs` in the PitchTracker repo, version 15 or later). It needs, in the cloud
 environment's settings:
 
 - `PITCHTRACKER_SCRIPT_URL`: the web app's `/exec` address (the same one the app uses).

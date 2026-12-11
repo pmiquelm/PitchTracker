@@ -10,16 +10,16 @@
 // anything that was waiting is dropped for the newer state.
 
 import * as db from './db.js';
-import { describeError } from './sync.js';
+import { describeError, MIN_SCRIPT } from './sync.js';
 
 // The first sheet script that understands {action: 'live'}.
-export const LIVE_SCRIPT_VERSION = 11;
+export const LIVE_SCRIPT_VERSION = MIN_SCRIPT.live;
 const TIMEOUT_MS = 10000;
 const RETRY_MS = 4000;
 // Sent again now and then while a live game is open, so the camera knows the scorer is still
 // there during long breaks, and the state survives the script cache being cleared.
 const HEARTBEAT_MS = 60000;
-const OUTDATED = 'The sheet script is out of date for the live score: merge to main (or deploy the new Code.gs)';
+const OUTDATED = 'The sheet script is out of date for the live score: merge to main (or deploy the new apps-script/ files)';
 
 let waiting = null;   // newest state not sent yet
 let lastSent = null;  // last state the script accepted (for the heartbeat)

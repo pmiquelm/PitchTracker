@@ -1,4 +1,5 @@
 // The dashboard's "How the numbers work" page (dashboard/help.js).
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { helpSections, wpExamples } from '../dashboard/help.js';
@@ -15,8 +16,12 @@ test('sections are well formed, with unique ids', () => {
     for (const b of s.blocks) assert.ok(b.p || b.h || b.example || b.key || ['re', 'rates'].includes(b.model)
       || (b.table && b.table.rows.every((r) => r.length === b.table.head.length)) || (b.dl && b.dl.every((d) => d.length === 2 && d[0] && d[1])), JSON.stringify(b));
   }
-  // The help links in dash.js point at these.
-  for (const id of ['help-wp', 'help-adjusted']) assert.ok(ids.includes(id));
+  // Every help link in the dashboard's code points at one of these.
+  const code = ['dash.js', ...readdirSync(new URL('../dashboard/ui/', import.meta.url)).map((f) => `ui/${f}`)]
+    .map((f) => readFileSync(new URL(`../dashboard/${f}`, import.meta.url), 'utf8')).join('\n');
+  const linked = [...code.matchAll(/(?:helpLink|openHelp)\('(help-[a-z-]+)'/g)].map((m) => m[1]);
+  assert.ok(linked.length >= 2, 'help links found');
+  for (const id of linked) assert.ok(ids.includes(id), id);
 });
 
 test('numbers that can change come from the code', () => {

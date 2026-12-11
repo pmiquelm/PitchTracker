@@ -1,5 +1,6 @@
 // Run expectancy, win probability and leverage for games with a transcribed scoresheet
-// (the PlayByPlay tab). Ported from the claude.ai dashboard so both give the same numbers.
+// (the PlayByPlay tab). First ported from the claude.ai dashboard (now retired); runners now move
+// as the play-by-play shows (advances()).
 //
 // The model plays out a half-inning one event at a time: a plate appearance, or with runners on, a
 // base-running play (wild pitch, passed ball, balk or an advance on an error; a steal; a runner

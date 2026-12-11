@@ -20,8 +20,18 @@ function open() {
         events.createIndex('dirty', 'dirty');
         db.createObjectStore('kv');
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Another tab is opening a newer version of the database: close this connection so it
+        // isn't blocked, and open again (at the new version) on the next read or write.
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('Storage is in use by another copy of PitchTracker. Close the other tabs and try again'));
+    }).catch((err) => {
+      dbPromise = null; // try again next time instead of failing forever
+      throw err;
     });
   }
   return dbPromise;
