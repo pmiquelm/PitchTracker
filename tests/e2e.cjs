@@ -258,7 +258,7 @@ const OUT = process.argv[2];
   await app2.click('[data-act=paste-connect]'); await accept(app2);
   await app2.waitForFunction(() => !document.querySelector('.connect-box'));
   await app2.locator('[data-act=settings]').click();
-  assert.match(await app2.textContent('.facts'), /App version: v\d+/);
+  assert.match(await app2.textContent('.facts'), /App version: [0-9a-f]{12}/);
   assert.match(await app2.textContent('.facts'), /Opened at: http:\/\/localhost:8765\/$/m);
   // Errors from outside the app ("Script error." with no file) are not shown; the app's own are
   await app2.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' })));

@@ -130,7 +130,7 @@ export const BP_NEXT_REASONS = ['HBP', 'other'];
 
 // ---- Game IDs ----
 // Every game and live BP session ID starts with its date (YYYY-MM-DD), so the dashboard
-// can put them in order. Keep these two in sync with the copies in the dashboard.
+// can put them in order (dashboard/model.js imports these two).
 
 // The date at the start of a game ID, as 'YYYY-MM-DD', or null if there isn't a real one.
 export function gameDate(id) {

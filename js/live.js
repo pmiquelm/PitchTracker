@@ -10,10 +10,10 @@
 // anything that was waiting is dropped for the newer state.
 
 import * as db from './db.js';
-import { describeError } from './sync.js';
+import { describeError, MIN_SCRIPT } from './sync.js';
 
 // The first sheet script that understands {action: 'live'}.
-export const LIVE_SCRIPT_VERSION = 11;
+export const LIVE_SCRIPT_VERSION = MIN_SCRIPT.live;
 const TIMEOUT_MS = 10000;
 const RETRY_MS = 4000;
 // Sent again now and then while a live game is open, so the camera knows the scorer is still

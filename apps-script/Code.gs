@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 22;
+const VERSION = 23;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -46,9 +46,10 @@ const PA_HEADERS = [
 // or sent by an older app, are games.
 const DEFAULTS = { session_type: 'game' };
 
-// Kept as text (stops "2026-05-01" turning into a date, or "1B" into something else).
+// Kept as text (stops "2026-05-01" turning into a date, or "1B" into something else). Every column
+// a recorder types into (names, teams) is here too, so a name can never become a formula.
 const TEXT_COLUMNS = ['id', 'game_id', 'batter_number', 'recorded_by', 'batting_team', 'pitching_team',
-  'result', 'fielder', 'pa_result', 'session_type'];
+  'result', 'fielder', 'pa_result', 'session_type', 'batter', 'pitcher', 'result_label'];
 
 // Rosters tab: blocks of 3 columns side by side (#, Name, a gap), one per team, edited by hand.
 //   row 1: "Team" | <team name>      row 2: # | Name      rows 3+: players
@@ -265,16 +266,33 @@ function upsert(sheet, headers, input) {
       if (h === 'recorded_at') return r.recorded_at ? new Date(r.recorded_at) : '';
       if (h === 'deleted') return r.deleted === true;
       const v = r[h];
-      return v === undefined || v === null || v === '' ? (DEFAULTS[h] || '') : v;
+      if (v === undefined || v === null || v === '') return DEFAULTS[h] || '';
+      return TEXT_COLUMNS.indexOf(h) >= 0 ? v : plainCell_(v);
     });
     const rowNum = existing.get(id);
     if (rowNum) sheet.getRange(rowNum, 1, 1, headers.length).setValues([values]);
     else appends.push(values);
   });
-  if (appends.length) {
-    sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, headers.length).setValues(appends);
-  }
+  if (appends.length) appendRows_(sheet, headers, appends);
   return { received: rows.size, appended: appends.length };
+}
+
+// Adds rows at the end. The sheet's grid grows first when it is full (writing past its last row
+// fails), and the text columns of the new rows are made text before anything is written to them.
+function appendRows_(sheet, headers, values) {
+  const first = sheet.getLastRow() + 1;
+  const last = first + values.length - 1;
+  if (last > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), last - sheet.getMaxRows());
+  const text = TEXT_COLUMNS.map((h) => headers.indexOf(h) + 1).filter((c) => c > 0)
+    .map((c) => columnLetter(c) + first + ':' + columnLetter(c) + last);
+  if (text.length) sheet.getRangeList(text).setNumberFormat('@');
+  sheet.getRange(first, 1, values.length, headers.length).setValues(values);
+}
+
+// A value a cell would read as a formula ("=…", "+…", "-…", "@…") gets a leading apostrophe, which
+// Sheets keeps as plain text. Numbers ("-3") are left alone. Text columns don't need it.
+function plainCell_(v) {
+  return typeof v === 'string' && /^[=+\-@]/.test(v) && !isFinite(Number(v)) ? "'" + v : v;
 }
 
 function parseBody_(e) {
@@ -1600,6 +1618,9 @@ function scoresheetPositions_(names, col, tab, forbidden) {
 // columns, so columns not sent (like the video formula) are never touched. Text columns are
 // formatted as text first, and a leading ' (the Sheets way of saying "text") is dropped.
 function writeByPosition_(sheet, firstRow, pos, rows, textPos) {
+  // Writing past the grid's last row fails: grow it first.
+  const short = firstRow + rows.length - 1 - sheet.getMaxRows();
+  if (short > 0) sheet.insertRowsAfter(sheet.getMaxRows(), short);
   const order = pos.map((p, i) => i).sort((a, b) => pos[a] - pos[b]);
   let run = [];
   const flush = () => {
@@ -1699,12 +1720,13 @@ function scoresheetWrite_(body) {
     const gc = p.col.game_id + 1;
     const sc = p.col.event_seq + 1;
     const from = Math.max(2, p.start - 1);
-    const to = p.start + n;
+    // One row past the block too, unless the block ends at the bottom of the grid.
+    const to = Math.min(p.start + n, p.sheet.getMaxRows());
     const ids = p.sheet.getRange(from, gc, to - from + 1, 1).getValues().map((r) => cellText(r[0]));
     const seqs = p.sheet.getRange(from, sc, to - from + 1, 1).getValues().map((r) => cellText(r[0]));
     const off = p.start - from;
     const bad = p.rows.some((r, i) => ids[off + i] !== game || seqs[off + i] !== cellText(r[p.seqAt])) ||
-      (off && ids[0] === game) || ids[ids.length - 1] === game;
+      (off && ids[0] === game) || (to === p.start + n && ids[ids.length - 1] === game);
     if (bad) throw new Error('PlayByPlay was written but reads back differently: check rows ' + p.start + '-' + (p.start + n - 1));
 
     // Video stamps of this game whose play changed or went away (they now show "⚠ check").
