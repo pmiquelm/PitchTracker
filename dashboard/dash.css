@@ -1,46 +1,23 @@
+@import url("../css/tokens.css");
+
 :root {
-  --pos: #1f7a4d;
+  --pos: var(--accent);
   --neg: #c5221f;
-  --bg: #f3f5f2;
-  --surface: #ffffff;
-  --text: #111a15;
-  --muted: #5b6760;
-  --line: #d5dbd6;
-  --brand: #123d2c;
-  --brand-text: #ffffff;
-  --accent: #1f7a4d;
-  --accent-soft: #e3f1e9;
-  --fb: #2e5fa8;
-  --cb: #b4540f;
-  --ball: #1f6fd1;
+  --fb: var(--blue);
+  --cb: var(--orange);
   --err: #c5221f;
-  --hit: #1f7a4d;
+  --hit: var(--accent);
   --onbase: #3a8f6b;
   --out: #8a958f;
-  --k: #d1372b;
+  --k: var(--red);
   --radius: 12px;
-  color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1411;
-    --surface: #18211c;
-    --text: #eef3ef;
-    --muted: #9aa8a0;
-    --line: #2c3832;
-    --brand: #0b2a1e;
-    --accent: #3fae76;
-    --accent-soft: #1c3428;
-    --fb: #5b8fdc;
-    --cb: #f0904a;
-    --ball: #5aa2ff;
     --err: #ff6b5e;
-    --hit: #3fae76;
     --onbase: #5cc394;
     --out: #6c7a72;
-    --k: #ff6b5e;
-    --pos: #3fae76;
     --neg: #ff6b5e;
   }
 }

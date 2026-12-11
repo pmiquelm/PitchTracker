@@ -186,7 +186,7 @@ function sameBatter(a, b) {
 // Plays in at-bat order. The scoresheet numbers plays as they happen, so a steal during Bob's
 // at-bat comes before Bob's plate appearance. Video times mark when an at-bat starts, so lists show
 // each plate appearance first, then the plays during it. Plays after the last plate appearance of a
-// half-inning (a pickoff for the third out) stay at its end. Same rule as atBatOrder in Code.gs.
+// half-inning (a pickoff for the third out) stay at its end. Same rule as atBatOrder in apps-script/Video.gs.
 // Scores and win probability still follow the order of play (sort by seq for that).
 export function atBatOrder(list) {
   const out = [];
@@ -203,7 +203,7 @@ export function atBatOrder(list) {
 
 const halfKey = (inning, half) => `${text(inning)}|${text(half).toLowerCase()}`;
 
-// The parts of the script's dashboard answer (dashboard_ in Code.gs) the page keeps and builds from.
+// The parts of the script's dashboard answer (dashboard_ in apps-script/Dashboard.gs) the page keeps and builds from.
 // A test checks they're exactly what the script sends: a part left off here is silently dropped.
 export const DATA_KEYS = ['pitches', 'pas', 'pbp', 'videoTimes', 'videos', 'videoStarts', 'scoresheets'];
 
