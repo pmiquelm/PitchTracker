@@ -1822,7 +1822,7 @@ async function copySetupLink() {
 // iOS shows a small "Paste" bubble to confirm reading the clipboard.
 async function pasteAndConnect() {
   const input = document.getElementById('connect-input');
-  let text = '';
+  let text;
   try {
     text = await navigator.clipboard.readText();
   } catch {

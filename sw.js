@@ -1,7 +1,8 @@
 // Service worker: makes the app open with no signal.
-// Cache-first with a versioned cache. BUMP `VERSION` WHENEVER ANY APP FILE CHANGES,
-// otherwise installed copies keep running the old files.
-const VERSION = 'v29';
+// Cache-first with a versioned cache. VERSION is a hash of every file in ASSETS, written by
+// `npm run sw-version` (tools/sw-version.mjs): run it after changing any of them, otherwise
+// installed copies keep running the old files. `npm test` fails while it is out of date.
+const VERSION = '7776c748377d';
 const CACHE = `pitchtracker-${VERSION}`;
 const ASSETS = [
   './',

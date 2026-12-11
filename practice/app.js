@@ -221,7 +221,6 @@ function render() {
     if (np > 1 && c.size === np && [...c.values()].every((k) => k === 1)) return np === 2 ? 'both pitchers' : `all ${np} pitchers`;
     return [...c].map(([id, k]) => (id ? nm(id) : 'Coach') + (k > 1 ? ' ×' + k : '')).join(', ');
   };
-  const rlist = (rs) => (rs.length ? 'round' + (rs.length > 1 ? 's ' : ' ') + and(rs.map((r) => r + 1)) : 'no rounds');
 
   const msgs = [];
   const ok = (t) => msgs.push(`<p class="ok">${t}</p>`), bad = (t) => msgs.push(`<p class="alert">${t}</p>`), info = (t) => msgs.push(`<p class="info">${t}</p>`);

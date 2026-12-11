@@ -5,6 +5,15 @@
   "description": "Offline-first pitch tracking PWA that syncs to Google Sheets.",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "serve": "python3 -m http.server 8000"
+    "lint": "eslint .",
+    "check": "npm run lint && npm test",
+    "sw-version": "node tools/sw-version.mjs",
+    "serve": "python3 -m http.server 8765",
+    "e2e": "node tests/e2e.cjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
   }
 }

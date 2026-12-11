@@ -826,7 +826,7 @@ function sortable(table) {
 // initials clash), or a cell's own data-short (the play's code). Same as the claude.ai dashboard.
 
 function initials(text, n) {
-  return String(text).split(/[\s\-]+/).filter(Boolean)
+  return String(text).split(/[\s-]+/).filter(Boolean)
     .map((w) => { const l = w.replace(/[^\p{L}\p{N}]/gu, ''); return l ? l.slice(0, n).charAt(0).toUpperCase() + l.slice(1, n) : ''; }).join('');
 }
 

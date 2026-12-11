@@ -25,7 +25,7 @@
 //   n     their chances
 // Pure functions, no DOM: unit-tested in tests/adjust.test.js.
 
-import { CATEGORY, isQab } from './model.js';
+import { isQab } from './model.js';
 
 export const PRIOR_CHANCES = 40;
 
@@ -89,11 +89,10 @@ export function fit(cells, { prior = PRIOR_CHANCES, maxSweeps = 500, tol = 1e-7 
   const all = cells.map((_, i) => i);
   let sweeps = 0;
   for (; sweeps < maxSweeps; sweeps++) {
-    let biggest = 0;
     const d = step(all, 0, 0); // the league level: not pulled anywhere
     mu += d;
     for (const i of all) eta[i] += d;
-    biggest = Math.abs(d);
+    let biggest = Math.abs(d);
     for (const [, g] of groups) {
       for (const [k, list] of members[g]) {
         const theta = eff[g].get(k);

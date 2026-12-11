@@ -5,14 +5,14 @@
 
 const MAX_PLAYERS = 60;
 const MAX_HASH = 8000;
-const NAME = /^[\p{L}\p{M}\p{N} .,'’()\/#-]{1,60}$/u;
+const NAME = /^[\p{L}\p{M}\p{N} .,'’()/#-]{1,60}$/u;
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 export const isBpHandoffHash = (hash) => /^#bp=/.test(hash || '');
 
 // { date: 'YYYY-MM-DD', team, players: [names, pitchers first], pitchers: how many of them pitch }
 // Names are trimmed to what parseBpHandoff accepts, so any roster makes a valid link.
-const safe = (s) => clean(String(s ?? '').replace(/[^\p{L}\p{M}\p{N} .,'’()\/#-]/gu, ' ')).slice(0, 60).trim();
+const safe = (s) => clean(String(s ?? '').replace(/[^\p{L}\p{M}\p{N} .,'’()/#-]/gu, ' ')).slice(0, 60).trim();
 export function buildBpHandoff({ date, team, players, pitchers }) {
   const p = [];
   let n = 0;

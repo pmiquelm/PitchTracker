@@ -1,0 +1,72 @@
+# Runs the checks on every pull request and on every push to main: lint, unit tests, the
+# sheet script's syntax and VERSION, and the browser tests (Playwright, phone emulation).
+
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Sheet script syntax
+        run: |
+          for f in apps-script/*.gs; do
+            cp "$f" "$RUNNER_TEMP/$(basename "$f" .gs).js" && node --check "$RUNNER_TEMP/$(basename "$f" .gs).js"
+          done
+
+      - name: Sheet script VERSION bumped
+        if: github.event_name == 'pull_request'
+        run: node tools/check-script-version.mjs "origin/${{ github.base_ref }}"
+
+      - name: Python syntax and tests
+        run: |
+          python3 -m py_compile skills/scoresheet/scripts/*.py tools/scoresheet-review/*.py
+          python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Browser tests
+        run: |
+          # Playwright is only needed here, so it is not in package.json (no runtime dependencies).
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 >/dev/null 2>&1 &
+          sleep 1
+          mkdir -p "$RUNNER_TEMP/shots"
+          for t in tests/e2e*.cjs; do node "$t" "$RUNNER_TEMP/shots"; done
+
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
