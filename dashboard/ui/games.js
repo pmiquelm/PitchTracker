@@ -233,7 +233,7 @@ export const helpLink = (section, what) => h('button', { class: 'help-link', tit
   onclick: () => openHelp(section), text: '?' });
 
 export function renderHelp(main) {
-  const sections = helpSections({ priorChances: PRIOR_CHANCES, innings: INNINGS, fit: S.model.runModel.fit, avgSwing: S.model.runModel.avgSwing });
+  const sections = helpSections({ priorChances: PRIOR_CHANCES, innings: INNINGS, fit: S.model.runModel.fit, avgSwing: S.model.runModel.avgSwing, league: S.model.runModel.league });
   main.append(h('section', { class: 'help' },
     h('h1', { text: 'How the numbers work' }),
     h('p', { class: 'muted', text: 'What every number on the dashboard means and how it is worked out. Batting average, OBP and slugging are as usual.' }),

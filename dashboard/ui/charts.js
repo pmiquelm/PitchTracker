@@ -347,9 +347,24 @@ export function peopleTable(role, roster, teamLine, person, vals, teamWp, adj, t
   // Win probability and runs added (scoresheet games), from the player's season values in s.wp.
   const w = (label, get, d = 1) => ({ label, get: (s) => (s.wp ? get(s.wp) ?? null : null), fmt: (v) => sgn(v, d) });
   const wn = (label, get) => ({ label, get: (s) => (s.wp ? get(s.wp) : null), fmt: int });
+  // Linear-weight hitting (model.js leagueValues) and the pitching lines from scoresheet games.
+  const dec = (d) => (v) => (v === null || v === undefined || !Number.isFinite(v) ? '–' : v.toFixed(d));
+  const linear = [
+    { label: 'wOBA', get: (s) => s.woba, fmt: avg, thin: (s) => s.wobaPa < 5 },
+    { label: 'wRAA', get: (s) => s.wraa, fmt: (v) => sgn(v, 1), thin: (s) => s.wobaPa < 5 },
+    { label: 'wRC+', get: (s) => s.wrcPlus, fmt: dec(0), thin: (s) => s.pa < 5 },
+  ];
+  const sheetLine = (get) => (s) => (s.outs ? get(s) : null);
+  const thinIp = (s) => s.outs < 9;
+  const innings = [
+    { label: 'IP', get: sheetLine((s) => s.outs), fmt: (o) => (o === null ? '–' : `${Math.floor(o / 3)}.${o % 3}`) },
+    n('R', sheetLine((s) => s.ra)),
+    { label: 'RA9', get: sheetLine((s) => s.ra9), fmt: dec(2), thin: thinIp },
+    { label: 'FIP', get: sheetLine((s) => s.fip), fmt: dec(2), thin: thinIp },
+  ];
   const cols = batter ? [
     n('G', (s) => s.games), n('PA', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches), rate(M('qab')),
-    rate(M('avg')), rate(M('obp')), rate(M('slg')), n('H', (s) => s.h), n('XBH', (s) => s.xbh), n('BB', (s) => s.bb), n('HBP', (s) => s.hbp), n('K', (s) => s.k),
+    rate(M('avg')), rate(M('obp')), rate(M('slg')), ...linear, n('H', (s) => s.h), n('XBH', (s) => s.xbh), n('BB', (s) => s.bb), n('HBP', (s) => s.hbp), n('K', (s) => s.k),
     rate(M('swing')), rate(M('whiff')), type(M('whiff'), 'FB'), type(M('whiff'), 'CB'), rate(M('chase')), type(M('chase'), 'FB'), type(M('chase'), 'CB'),
     rate(M('zswing')), rate(M('fpswing')), rate(M('twok')), n('Freezes', (s) => s.pitch.freezes), rate(M('freeze')), type(M('freeze'), 'FB'), type(M('freeze'), 'CB'),
     n('BIP', (s) => s.bip), rate(M('babip')), rate(M('gb')), rate(M('ld')), rate(M('fly')),
@@ -359,7 +374,7 @@ export function peopleTable(role, roster, teamLine, person, vals, teamWp, adj, t
     w('Hitting runs', (x) => x.hit?.runs, 2), w('Running runs', (x) => x.run?.runs, 2), w('Fielding runs', (x) => x.fld?.runs, 2),
     w('Net runs', (x) => x.bat?.runs, 2),
   ] : [
-    n('G', (s) => s.games), n('BF', (s) => s.pa), n('Pitches', (s) => s.pitch.pitches),
+    n('G', (s) => s.games), n('BF', (s) => s.pa), ...innings, n('Pitches', (s) => s.pitch.pitches),
     { label: 'Pitches / BF', get: (s) => s.perPa, fmt: (v) => (v === null ? '–' : v.toFixed(1)) },
     rate(M('strike')), rate(M('fps')), rate(M('oo')), rate(M('putaway')), rate(M('quick')), rate(M('leadoff')), rate(M('zone')), rate(M('three')),
     rate(M('whiff')), rate(M('chase')), rate(M('csw')),
