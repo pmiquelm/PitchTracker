@@ -51,7 +51,7 @@ jobs:
       - name: Python syntax and tests
         run: |
           python3 -m py_compile skills/scoresheet/scripts/*.py tools/scoresheet-review/*.py
-          python3 -m unittest discover -s tests -p 'test_*.py'
+          npm run test:py
 
       - name: Browser tests
         run: |

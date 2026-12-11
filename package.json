@@ -5,11 +5,12 @@
   "description": "Offline-first pitch tracking PWA that syncs to Google Sheets.",
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "test:py": "python3 -m unittest discover -s tests -p 'test_*.py'",
     "lint": "eslint .",
-    "check": "npm run lint && npm test",
+    "check": "npm run lint && npm test && npm run test:py",
     "sw-version": "node tools/sw-version.mjs",
     "serve": "python3 -m http.server 8765",
-    "e2e": "node tests/e2e.cjs"
+    "e2e": "for t in tests/e2e*.cjs; do node \"$t\" \"${SHOTS:-/tmp/pitchtracker-shots}\" || exit 1; done"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
