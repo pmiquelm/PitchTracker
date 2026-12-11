@@ -19,7 +19,7 @@ const RETRY_MS = 4000;
 // Sent again now and then while a live game is open, so the camera knows the scorer is still
 // there during long breaks, and the state survives the script cache being cleared.
 const HEARTBEAT_MS = 60000;
-const OUTDATED = 'The sheet script is out of date for the live score: merge to main (or deploy the new Code.gs)';
+const OUTDATED = 'The sheet script is out of date for the live score: merge to main (or deploy the new apps-script/ files)';
 
 let waiting = null;   // newest state not sent yet
 let lastSent = null;  // last state the script accepted (for the heartbeat)

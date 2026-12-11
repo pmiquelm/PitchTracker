@@ -1,8 +1,8 @@
-// Runs apps-script/Code.gs against a small in-memory imitation of Google Sheets,
+// Runs the sheet script (every apps-script/*.gs file) against a small in-memory imitation of Google Sheets,
 // to check setup (including moving an old sheet to the new columns) and doPost.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { DATA_KEYS, objects } from '../dashboard/model.js';
@@ -57,8 +57,13 @@ class FakeSheet {
   }
 }
 
+// Every .gs file of the sheet script, as Apps Script runs them: one global scope.
+const GS_DIR = new URL('../apps-script/', import.meta.url);
+const GS_FILES = readdirSync(GS_DIR).filter((f) => f.endsWith('.gs')).sort();
+const SCRIPT = GS_FILES.map((f) => readFileSync(new URL(f, GS_DIR), 'utf8')).join('\n');
+const TOOL_HTML = readFileSync(new URL('VideoTool.html', GS_DIR), 'utf8');
 // The script's own VERSION, so these tests don't need editing on every bump.
-const VERSION = Number(/^const VERSION = (\d+);/m.exec(readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'))[1]);
+const VERSION = Number(/^const VERSION = (\d+);/m.exec(SCRIPT)[1]);
 
 const TZ = 'Europe/Berlin';
 // Utilities.formatDate(d, tz, 'Z'): the offset from UTC, like +0200.
@@ -129,7 +134,7 @@ function load(sheets = {}) {
     return { valueRanges: opts.ranges.map((range) => ({ range, values: fakeBatchRange(ss, range) })) };
   } } } };
   vm.createContext(ctx);
-  vm.runInContext(`${readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8')}
+  vm.runInContext(`${SCRIPT}
     this.api = { setup, doPost, doGet, HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, youtubeId, scoresheetUrl, columnLetter, pbpVideoFormula,
       videoToolGames, videoToolEvents, saveVideoLink, setVideoTime };`, ctx);
   const { HEADERS, PA_HEADERS, DASH_PBP_COLUMNS, ...fns } = ctx.api;
@@ -485,26 +490,14 @@ test('uploads from the app leave the video tabs alone', () => {
   assert.equal(JSON.stringify([api.ss.getSheetByName('PlayByPlay').cells, api.ss.getSheetByName('VideoTimes').cells]), before);
 });
 
-test('the tool page has no template-literal holes and its script parses', () => {
-  const gs = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-  const html = gs.slice(gs.indexOf('const VIDEO_TOOL_HTML = String.raw`'));
-  assert.ok(!html.slice(36, html.lastIndexOf('`')).includes('${'));
-  const ctx = {};
-  vm.createContext(ctx);
-  vm.runInContext(html, ctx);
-  const page = vm.runInContext('VIDEO_TOOL_HTML', ctx);
-  const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+test('the tool page\'s script parses', () => {
+  const script = TOOL_HTML.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.doesNotThrow(() => new vm.Script(script));
   assert.match(script, /var m = s.match\(\/\[\?&#\]t=\(\\d\+\)/, 'backslashes kept');
 });
 
 test('the tool page explains a refused call from a second signed-in account', () => {
-  const gs = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-  const html = gs.slice(gs.indexOf('const VIDEO_TOOL_HTML = String.raw`'));
-  const ctx = {};
-  vm.createContext(ctx);
-  vm.runInContext(html, ctx);
-  const script = vm.runInContext('VIDEO_TOOL_HTML', ctx).match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = TOOL_HTML.match(/<script>([\s\S]*?)<\/script>/)[1];
   const page = {};
   vm.createContext(page);
   vm.runInContext(script.slice(script.indexOf('var ACCOUNTS_HINT'), script.indexOf('function run(')), page);

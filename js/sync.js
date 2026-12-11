@@ -22,7 +22,7 @@ export const MIN_SCRIPT = {
   games: 20,      // the games already in the sheet, to track pitches for one of them
   cameraKey: 21,  // the camera key (pitch speeds and the stream's video, from BaseballCam)
 };
-const OUTDATED = 'The sheet script is out of date: deploy the new Code.gs (merge to main, or paste it and Deploy → Manage deployments → Edit → New version)';
+const OUTDATED = 'The sheet script is out of date: deploy the new version (merge to main, or paste the files in apps-script/ and Deploy → Manage deployments → Edit → New version)';
 
 let status = { pending: 0, syncing: false, configured: false, error: null, lastSync: null };
 const listeners = new Set();

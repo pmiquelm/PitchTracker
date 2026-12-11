@@ -1,4 +1,5 @@
-# Deploys apps-script/Code.gs to the live Apps Script project whenever it changes
+# Deploys the sheet script (apps-script/: Code.gs and the other .gs files, and VideoTool.html) to
+# the live Apps Script project whenever it changes
 # on main, as a new version of the EXISTING web app deployment (so the /exec
 # address and everyone's setup links stay the same).
 #
@@ -13,7 +14,7 @@ name: Deploy Apps Script
 on:
   push:
     branches: [main]
-    paths: [apps-script/Code.gs]
+    paths: ['apps-script/**']
   workflow_dispatch:
 
 permissions:
@@ -45,7 +46,10 @@ jobs:
           CLASPRC: ${{ secrets.CLASPRC_JSON }}
 
       - name: Syntax check
-        run: cp apps-script/Code.gs "$RUNNER_TEMP/Code.js" && node --check "$RUNNER_TEMP/Code.js"
+        run: |
+          for f in apps-script/*.gs; do
+            cp "$f" "$RUNNER_TEMP/$(basename "$f" .gs).js" && node --check "$RUNNER_TEMP/$(basename "$f" .gs).js"
+          done
 
       - name: Sign in
         run: |
@@ -57,21 +61,23 @@ jobs:
       - name: Fetch the live project
         run: |
           mkdir live && cd live
-          printf '{"scriptId":"%s","rootDir":".","scriptExtensions":[".gs"]}' "$SCRIPT_ID" > .clasp.json
+          printf '{"scriptId":"%s","rootDir":".","scriptExtensions":[".gs"],"htmlExtensions":[".html"]}' "$SCRIPT_ID" > .clasp.json
           $CLASP pull > /dev/null
-          # Only replace Code.gs when the project is exactly Code.gs + its manifest;
-          # anything else (a renamed or extra file) would end up with two copies
-          # of every function, so stop and let a person look.
-          files=$(find . -type f ! -name .clasp.json | sort | tr '\n' ' ')
-          if [ "$files" != "./Code.gs ./appsscript.json " ]; then
-            echo "::error::The live project has unexpected files ($files). Expected only Code.gs and appsscript.json."
-            exit 1
-          fi
+          # Only replace the project when every file in it is one of ours (or its manifest): a file
+          # added or renamed by hand in the editor would end up with a second copy of its
+          # functions, so stop and let a person look. Files of ours it lacks yet are fine.
+          for f in $(find . -type f ! -name .clasp.json | sed 's#^\./##'); do
+            if [ "$f" != appsscript.json ] && [ ! -f "../apps-script/$f" ]; then
+              echo "::error::The live project has a file that isn't in apps-script/: $f. Move its code into the repository, or delete it in the editor."
+              exit 1
+            fi
+          done
 
       - name: Push and redeploy
         working-directory: live
         run: |
-          cp ../apps-script/Code.gs Code.gs
+          # clasp push makes the project exactly the files here: ours, and the manifest.
+          cp ../apps-script/*.gs ../apps-script/*.html .
           $CLASP push --force > /dev/null
           # Without a version number, clasp creates a new version and points the
           # existing deployment at it. Output is hidden: it repeats the deployment ID.
@@ -91,7 +97,7 @@ jobs:
             if [ "$got" = "$want" ]; then echo "Live script reports version $got."; exit 0; fi
             sleep 10
           done
-          echo "::error::The live script reports version '${got:-none}', expected $want. If Code.gs changed, was VERSION bumped?"
+          echo "::error::The live script reports version '${got:-none}', expected $want. If the script changed, was VERSION in Code.gs bumped?"
           exit 1
 
       - name: Remove credentials

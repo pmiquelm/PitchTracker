@@ -27,7 +27,7 @@ async function fetchData(have) {
     try { body = JSON.parse(text); } catch { throw new Error('The sheet sent back a page instead of data. The script may need deploying again'); }
     if (!body.ok) {
       const err = new Error(body.error === 'No rows' || body.error === 'Wrong token'
-        ? "The sheet's script is older than this dashboard: it needs the new Code.gs deployed" : body.error || 'The sheet refused');
+        ? "The sheet's script is older than this dashboard: it needs the new sheet script deployed" : body.error || 'The sheet refused');
       err.code = body.code;
       throw err;
     }
