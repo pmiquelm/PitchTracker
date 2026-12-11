@@ -2,7 +2,7 @@
 // Cache-first with a versioned cache. VERSION is a hash of every file in ASSETS, written by
 // `npm run sw-version` (tools/sw-version.mjs): run it after changing any of them, otherwise
 // installed copies keep running the old files. `npm test` fails while it is out of date.
-const VERSION = '4ab01d450f9a';
+const VERSION = '0a5d2163dedb';
 const CACHE = `pitchtracker-${VERSION}`;
 const ASSETS = [
   './',
@@ -10,6 +10,14 @@ const ASSETS = [
   './css/app.css',
   './css/tokens.css',
   './js/app.js',
+  './js/ui/state.js',
+  './js/ui/common.js',
+  './js/ui/home.js',
+  './js/ui/setup.js',
+  './js/ui/tracker.js',
+  './js/ui/tracker-dialogs.js',
+  './js/ui/settings.js',
+  './js/ui/links.js',
   './js/game.js',
   './js/db.js',
   './js/sync.js',
