@@ -1074,3 +1074,25 @@ test('uploads grow a full sheet, keep new rows as text, and never write a formul
   assert.equal(sheet.cells[2][H.indexOf('balls_before')], 2);
   assert.equal(sheet.cells[2][H.indexOf('inning')], '-3');
 });
+
+test('every action refuses a request without its key', () => {
+  const api = load();
+  api.setup();
+  const raw = (body) => api.doPost({ postData: { contents: JSON.stringify(body) } });
+  for (const action of [undefined, 'viewerKey', 'cameraKey', 'rosters', 'games', 'live', 'nonsense']) {
+    const r = raw({ action, token: 'wrong', rows: [], state: {} });
+    assert.deepEqual([r.ok, r.error], [false, 'Wrong token'], action);
+  }
+  // Keys that were never made can't be matched, not even by an empty or missing key.
+  for (const action of ['dashboard', 'liveState', 'camera', 'scoresheet']) {
+    for (const key of [undefined, '', 'x']) {
+      const r = raw({ action, key, token: 'tok' });
+      assert.deepEqual([r.ok, r.code], [false, 'bad_key'], `${action} ${key}`);
+    }
+  }
+  // The token never opens what a key protects.
+  const viewer = post(api, { action: 'viewerKey' }).key;
+  assert.equal(raw({ action: 'camera', key: viewer }).ok, false);
+  assert.equal(raw({ action: 'dashboard', key: 'tok' }).ok, false);
+  assert.equal(raw({ action: 'dashboard', key: viewer }).ok, true);
+});

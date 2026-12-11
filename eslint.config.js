@@ -52,6 +52,6 @@ export default [
     // the others and called by name from menus and the web app, so "unused" means nothing here.
     files: ['apps-script/**/*.gs'],
     languageOptions: { sourceType: 'script', ecmaVersion: 2022, globals: appsScript },
-    rules: { 'no-unused-vars': 'off', 'no-redeclare': 'off' },
+    rules: { 'no-unused-vars': 'off' },
   },
 ];

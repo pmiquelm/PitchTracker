@@ -21,7 +21,7 @@
 
 // The app refuses to sync with a script older than its minimum. Bump this on every change:
 // the deploy workflow checks the live script reports it, to confirm the deploy went live.
-const VERSION = 23;
+const VERSION = 24;
 
 const SHEET_NAME = 'Pitches';
 // Keep in sync with PITCH_COLUMNS in js/game.js (+ synced_at at the end).
@@ -175,19 +175,35 @@ function doGet() {
   return json({ ok: true, app: 'PitchTracker', version: VERSION });
 }
 
+// Every request the web app answers, by its `action`, and the key it needs.
+//
+// These check their own key and never wait for the lock unless they write to the sheet, so
+// reading (the dashboard, the camera's live score) never gets in the way of an upload:
+//   dashboard   VIEW_KEY     the team dashboard reads everything it shows (read only)
+//   live        TOKEN        the live score for the camera's stream graphic (script cache, not the sheet)
+//   liveState   VIEW_KEY or CAMERA_KEY   reads the live score
+//   camera      CAMERA_KEY   BaseballCam writes pitch speeds and its stream's video link
+//   scoresheet  SCORESHEET_KEY   Claude's scoresheet skill writes a checked game
+const OWN_KEY_ACTIONS = {
+  dashboard: (body) => dashboard_(body),
+  live: (body) => liveWrite_(body),
+  liveState: (body) => liveRead_(body),
+  camera: (body) => cameraWrite_(body),
+  scoresheet: (body) => scoresheetWrite_(body),
+};
+// These need the recorders' TOKEN and run under the lock. Their answer is merged into
+// {ok: true, version}. A request with no action (or one this script doesn't know) is an upload:
+// an older script answers a newer action with "No rows", which the app reads as "out of date".
+const TOKEN_ACTIONS = {
+  viewerKey: (body) => ({ key: viewerKey_(body.renew === true) }),
+  cameraKey: (body) => ({ key: cameraKey_(body.renew === true) }),
+  rosters: () => ({ rosters: readRosters(SpreadsheetApp.getActiveSpreadsheet()) }),
+  games: () => ({ games: readExistingGames_(SpreadsheetApp.getActiveSpreadsheet()) }),
+};
+
 function doPost(e) {
-  // The team dashboard only reads, with its own key (never the token), and doesn't wait for
-  // the lock: reading never gets in the way of an upload.
   const body = parseBody_(e);
-  if (body && body.action === 'dashboard') return dashboard_(body);
-  // The live score for the camera's stream graphic: kept in the script's cache, never in the
-  // sheet, so it's fast and never waits for (or holds up) an upload.
-  if (body && body.action === 'live') return liveWrite_(body);
-  if (body && body.action === 'liveState') return liveRead_(body);
-  // The camera (BaseballCam) writes pitch speeds and its stream's video link, with its own key.
-  if (body && body.action === 'camera') return cameraWrite_(body);
-  // Claude's scoresheet skill writes a checked game here, with its own key (see below).
-  if (body && body.action === 'scoresheet') return scoresheetWrite_(body);
+  if (body && Object.prototype.hasOwnProperty.call(OWN_KEY_ACTIONS, body.action)) return OWN_KEY_ACTIONS[body.action](body);
   const lock = LockService.getScriptLock();
   // Wait less than the app's request timeout (30 s) so a busy sheet gets a clear
   // answer, and stay inside try: an uncaught error returns Google's HTML error
@@ -195,42 +211,56 @@ function doPost(e) {
   if (!lock.tryLock(15000)) return json({ ok: false, error: 'Sheet busy (another upload is running). Try again' });
   try {
     if (!body) JSON.parse(e.postData.contents); // throws the reason, answered below
-    const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-    if (!token || body.token !== token) return json({ ok: false, error: 'Wrong token' });
-    if (body.action === 'viewerKey') {
-      return json({ ok: true, version: VERSION, key: viewerKey_(body.renew === true) });
+    if (!isKey_(TOKEN_PROPERTY, body.token)) return json({ ok: false, error: 'Wrong token' });
+    if (Object.prototype.hasOwnProperty.call(TOKEN_ACTIONS, body.action)) {
+      return json(Object.assign({ ok: true, version: VERSION }, TOKEN_ACTIONS[body.action](body)));
     }
-    if (body.action === 'cameraKey') {
-      return json({ ok: true, version: VERSION, key: cameraKey_(body.renew === true) });
-    }
-    if (body.action === 'rosters') {
-      return json({ ok: true, version: VERSION, rosters: readRosters(SpreadsheetApp.getActiveSpreadsheet()) });
-    }
-    if (body.action === 'games') {
-      return json({ ok: true, version: VERSION, games: readExistingGames_(SpreadsheetApp.getActiveSpreadsheet()) });
-    }
-    if (!Array.isArray(body.rows)) return json({ ok: false, error: 'No rows' });
-    const pas = Array.isArray(body.pas) ? body.pas : [];
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    // First request after a deploy that changed the columns (or a tab was deleted):
-    // update the layout now, under the lock, before writing anything.
-    if (!layoutCurrent(ss)) updateLayout(ss);
-    // Writing in the wrong layout would mix up columns, so never write unless it matches.
-    if (!layoutCurrent(ss)) {
-      return json({ ok: false, error: 'The sheet columns could not be updated: run setup() in the sheet script' });
-    }
-    const sheet = ss.getSheetByName(SHEET_NAME);
-    const paSheet = ss.getSheetByName(PA_SHEET_NAME);
-
-    const r1 = upsert(sheet, HEADERS, body.rows);
-    const r2 = upsert(paSheet, PA_HEADERS, pas);
-    return json({ ok: true, version: VERSION, received: r1.received, appended: r1.appended, pas: r2.received });
+    return upload_(body);
   } catch (err) {
     return json({ ok: false, error: String(err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+// Pitches and plate appearances from the app, upserted by id. Runs under the lock.
+function upload_(body) {
+  if (!Array.isArray(body.rows)) return json({ ok: false, error: 'No rows' });
+  const pas = Array.isArray(body.pas) ? body.pas : [];
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  // First request after a deploy that changed the columns (or a tab was deleted):
+  // update the layout now, under the lock, before writing anything.
+  if (!layoutCurrent(ss)) updateLayout(ss);
+  // Writing in the wrong layout would mix up columns, so never write unless it matches.
+  if (!layoutCurrent(ss)) {
+    return json({ ok: false, error: 'The sheet columns could not be updated: run setup() in the sheet script' });
+  }
+  const r1 = upsert(ss.getSheetByName(SHEET_NAME), HEADERS, body.rows);
+  const r2 = upsert(ss.getSheetByName(PA_SHEET_NAME), PA_HEADERS, pas);
+  return json({ ok: true, version: VERSION, received: r1.received, appended: r1.appended, pas: r2.received });
+}
+
+// ---- Keys ----
+// Each kind of access has its own secret in the script properties: TOKEN (recorders: uploads and
+// everything else; made by setup), VIEW_KEY (dashboard links, read only), CAMERA_KEY (BaseballCam)
+// and SCORESHEET_KEY (the scoresheet skill). The others are made on first use, and renewing one
+// stops every link that carries the old one without touching the rest.
+const TOKEN_PROPERTY = 'TOKEN';
+
+function secretKey_(property, renew) {
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty(property);
+  if (!key || renew) {
+    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty(property, key);
+  }
+  return key;
+}
+
+function isKey_(property, key) {
+  const k = PropertiesService.getScriptProperties().getProperty(property);
+  return !!k && typeof key === 'string' && key === k;
 }
 
 function layoutCurrent(ss) {
@@ -333,18 +363,11 @@ const DASH_PBP_COLUMNS = ['game_id', 'event_seq', 'inning', 'half', 'batting_tea
 
 // The current viewer key, made the first time it's asked for. `renew` replaces it.
 function viewerKey_(renew) {
-  const props = PropertiesService.getScriptProperties();
-  let key = props.getProperty(VIEW_KEY_PROPERTY);
-  if (!key || renew) {
-    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    props.setProperty(VIEW_KEY_PROPERTY, key);
-  }
-  return key;
+  return secretKey_(VIEW_KEY_PROPERTY, renew);
 }
 
 function dashboard_(body) {
-  const key = PropertiesService.getScriptProperties().getProperty(VIEW_KEY_PROPERTY);
-  if (!key || typeof body.key !== 'string' || body.key !== key) {
+  if (!isKey_(VIEW_KEY_PROPERTY, body.key)) {
     return json({ ok: false, code: 'bad_key', error: 'This dashboard link has been replaced. Ask for the new one' });
   }
   try {
@@ -1355,8 +1378,7 @@ const LIVE_MAX_WAIT_SECONDS = 25;
 const LIVE_CHECK_MS = 200;
 
 function liveWrite_(body) {
-  const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-  if (!token || body.token !== token) return json({ ok: false, error: 'Wrong token' });
+  if (!isKey_(TOKEN_PROPERTY, body.token)) return json({ ok: false, error: 'Wrong token' });
   const state = body.state;
   if (!state || typeof state !== 'object' || Array.isArray(state)) return json({ ok: false, error: 'No live state' });
   const text = JSON.stringify(state);
@@ -1375,8 +1397,7 @@ function liveWrite_(body) {
 
 // Read with the viewer key (a dashboard link) or the camera key (a camera link).
 function liveRead_(body) {
-  const key = PropertiesService.getScriptProperties().getProperty(VIEW_KEY_PROPERTY);
-  if (!isCameraKey_(body.key) && (!key || typeof body.key !== 'string' || body.key !== key)) {
+  if (!isCameraKey_(body.key) && !isKey_(VIEW_KEY_PROPERTY, body.key)) {
     return json({ ok: false, code: 'bad_key', error: 'This link has been replaced. Ask for the new one' });
   }
   const cache = CacheService.getScriptCache();
@@ -1418,18 +1439,11 @@ const MAX_PITCH_MPH = 125;
 const MAX_CAMERA_AGE_MS = 400 * 86400000;
 
 function cameraKey_(renew) {
-  const props = PropertiesService.getScriptProperties();
-  let key = props.getProperty(CAMERA_KEY_PROPERTY);
-  if (!key || renew) {
-    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    props.setProperty(CAMERA_KEY_PROPERTY, key);
-  }
-  return key;
+  return secretKey_(CAMERA_KEY_PROPERTY, renew);
 }
 
 function isCameraKey_(key) {
-  const k = PropertiesService.getScriptProperties().getProperty(CAMERA_KEY_PROPERTY);
-  return !!k && typeof key === 'string' && key === k;
+  return isKey_(CAMERA_KEY_PROPERTY, key);
 }
 
 // A game ID as the app makes them: text, no control characters, nothing a cell would read as a
@@ -1571,13 +1585,7 @@ const SCORESHEET_TEXT_COLUMNS = ['game_id', 'final', 'status'];
 const PBP_TEXT_COLUMNS = ['game_id', 'base_state_before', 'base_state_after', 'bases_after_no_error'];
 
 function scoresheetKey_(renew) {
-  const props = PropertiesService.getScriptProperties();
-  let key = props.getProperty(SCORESHEET_KEY_PROPERTY);
-  if (!key || renew) {
-    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    props.setProperty(SCORESHEET_KEY_PROPERTY, key);
-  }
-  return key;
+  return secretKey_(SCORESHEET_KEY_PROPERTY, renew);
 }
 
 function showScoresheetKey() {
@@ -1694,8 +1702,7 @@ function scoresheetCardPlan_(ss, game, fields) {
 }
 
 function scoresheetWrite_(body) {
-  const key = PropertiesService.getScriptProperties().getProperty(SCORESHEET_KEY_PROPERTY);
-  if (!key || typeof body.key !== 'string' || body.key !== key) {
+  if (!isKey_(SCORESHEET_KEY_PROPERTY, body.key)) {
     return json({ ok: false, code: 'bad_key', error: 'Wrong scoresheet key (PitchTracker menu → Scoresheet upload key)' });
   }
   const lock = LockService.getScriptLock();
