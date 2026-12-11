@@ -4,7 +4,8 @@
 // a worked example. Keep it in step with the code it describes (model.js, winprob.js, adjust.js,
 // leaders.js); the few numbers that can drift are passed in. { table: { head, rows } } is a small
 // table of text, and { model: 're' | 'rates' } the run model's full tables, drawn by dash.js.
-import { AUTO_VIDEO_LEAD_SECONDS, LIVE_PITCH_GAP_SECONDS, SPEED_BAND } from './model.js';
+import { AUTO_VIDEO_LEAD_SECONDS, LIVE_PITCH_GAP_SECONDS, SPEED_BAND, PRIOR_VALUE } from './model.js';
+import { PRIOR_MOVES } from './winprob.js';
 
 // Worked examples from the fitted run model (winprob.js model(): we, re, swing) and the average
 // swing of a plate appearance (leverage 1). Every number on the page is this league's. Situations
@@ -75,8 +76,9 @@ function wpSection(innings, ex) {
   const blocks = [
     { p: 'For every play in a scoresheet game, the dashboard works out each team\'s chance of winning before and after it. The chart on a game\'s page follows our team (or the home team when we didn\'t play): point at the line to see each play, tap it to jump the video there. Every play is then valued by how much it moved the chance. Games recorded only in the app have no win probability: it needs every plate appearance of both teams.' },
     { h: 'How the chance is worked out' },
-    { p: 'From any moment of the game (inning, top or bottom, outs, runners on base, score) the model goes through every way the rest of the game could go, weighs each by how likely it is, and adds up how often each side wins. It isn\'t a simulation with random dice, so the same situation always gives the same number. It plays a half-inning one event at a time: a plate appearance (out, walk or hit by pitch, single, double, triple, home run) or, with runners on, a wild pitch, passed ball or balk, a steal, or a runner caught stealing or picked off.' },
-    { p: `How likely each event is comes from this league's own games (the rates are at the bottom of this section). While there are few games, each rate is blended with a typical rate worth 50 plate appearances (or 50 chances), so a handful of games can't swing the model. It follows the league's rules: ${innings} innings, the run rule (20 runs after 3 innings, 15 after 4, 10 after 5 and 6), and extra innings starting with runners on 1st and 2nd. Runners move simply: on a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd. Some outs with a runner on 1st and fewer than two outs become double plays.` },
+    { p: 'From any moment of the game (inning, top or bottom, outs, runners on base, score) the model goes through every way the rest of the game could go, weighs each by how likely it is, and adds up how often each side wins. It isn\'t a simulation with random dice, so the same situation always gives the same number. It plays a half-inning one event at a time: a plate appearance (out, walk or hit by pitch, single, double, triple, home run) or, with runners on, a wild pitch, passed ball, balk or advance on an error, a steal, or a runner caught stealing or picked off.' },
+    { p: `How likely each event is comes from this league's own games (the rates are at the bottom of this section). While there are few games, each rate is blended with a typical rate worth 50 plate appearances (or 50 chances), so a handful of games can't swing the model. It follows the league's rules: ${innings} innings, the run rule (20 runs after 3 innings, 15 after 4, 10 after 5 and 6), and extra innings starting with runners on 1st and 2nd.` },
+    { p: `Where the runners end up comes from this league's games too. For every kind of event, from every situation (runners on base and outs), the scoresheets show where the runners went and how many scored: a runner on 3rd scoring on a ground ball or a fly ball, a runner on 1st going to 3rd on a single, a double play. Until a situation has been seen many times, that is blended with a simple rule worth ${PRIOR_MOVES} plays: on a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd; on an out the runners hold, and some outs with a runner on 1st and fewer than two outs are double plays.` },
     { p: 'The model treats every hitter and pitcher as league average. It knows the game situation, not who is batting, so a strong hitter coming up doesn\'t raise their team\'s chance until they do something. It doesn\'t know about home field either: both teams are the same to it.' },
   ];
   if (ex) {
@@ -90,6 +92,7 @@ function wpSection(innings, ex) {
   blocks.push(
     { h: 'Run expectancy' },
     { p: 'The runs a team can expect from a base and out state until the end of the half-inning. It is the building block of the model: the chance of winning is the runs each side can still expect, played against the score and the innings left.' },
+    { p: 'The "observed" column below is what actually followed in this league\'s games. With runners on it is much higher than the model\'s figure, and that is not a mistake in the model: innings with runners on base come mostly against the weaker pitchers, so what followed them says as much about the pitcher as about the situation. (It even has a runner on 3rd with no outs worth more than a run over the bases empty, which can\'t be.) For valuing a play, the model\'s figure is the fair one: the same situation against an average pitcher.' },
   );
   if (ex) blocks.push({ table: { head: ['Bases and outs', 'Runs to come'], rows: ex.reRows } });
   blocks.push(
@@ -146,8 +149,17 @@ function wpSection(innings, ex) {
   return { id: 'help-wp', title: 'Win probability', blocks };
 }
 
-export function helpSections({ priorChances, innings, fit = null, avgSwing = null }) {
+// The league's linear weights (model.js leagueValues) as a table.
+function weightsTable(league) {
+  if (!league?.scale) return null;
+  const names = { BB: 'Walk', HBP: 'Hit by pitch', '1B': 'Single', '2B': 'Double', '3B': 'Triple', HR: 'Home run', OUT: 'Out' };
+  const runs = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(2)}`;
+  return { table: { head: ['Event', 'Runs', 'wOBA weight'], rows: Object.keys(names).map((k) => [names[k], runs(league.runValue[k]), k === 'OUT' ? '0' : league.weights[k].toFixed(2)]) } };
+}
+
+export function helpSections({ priorChances, innings, fit = null, avgSwing = null, league = null }) {
   const wp = wpExamples(fit, avgSwing);
+  const weights = weightsTable(league);
   return [
     {
       id: 'help-data',
@@ -186,6 +198,9 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
           ['2-strike whiff rate', 'Misses over swings with two strikes.'],
           ['Freeze, freeze rate', 'A freeze is a called third strike (a strikeout looking). Freeze rate divides freezes by the pitches a hitter could have protected against: two-strike pitches in the zone. The FB / CB split shows it for fastballs and curveballs.'],
           ['Pitches / PA', 'Pitches seen per finished plate appearance with recorded pitches.'],
+          ['wOBA', 'Weighted on-base average: like OBP, but each way of reaching base counts for what it is worth in runs (a double more than a single, a home run most). The weights are this league\'s own, from its games: see "Linear weights" below. It is scaled so the league\'s wOBA equals its OBP. Intentional walks, sacrifice bunts and catcher\'s interference are left out; reaching on an error counts as the out it should have been.'],
+          ['wRAA', 'Runs above average: how many runs the hitter\'s wOBA is worth over an average hitter\'s, over their plate appearances. Unlike "Hitting runs" (RE24) it doesn\'t depend on how many runners were on when they batted.'],
+          ['wRC+', 'Runs created per plate appearance against the league, where 100 is average: 130 is 30% more runs than an average hitter, 70 is 30% fewer. Against every team in the sheet, with no correction for the ballpark.'],
           ['BABIP', 'Batting average on balls in play: hits other than home runs, over at-bats minus strikeouts and home runs, plus sacrifice flies. Luck and defense move it a lot over few games.'],
           ['GB %, LD %, Fly %', 'Ground balls, line drives and fly balls (pop-ups included) over the balls in play whose type is known. See "Balls in play" below.'],
         ] },
@@ -202,6 +217,9 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
           ['CSW', 'Called strikes plus swinging strikes, over all pitches.'],
           ['Whiff, chase and freeze', 'The same rates as for hitters, from the batters\' side: a high whiff, chase or freeze rate is good for the pitcher.'],
           ['AVG against', 'Batting average of the hitters faced.'],
+          ['IP, R', 'Innings pitched (outs recorded, 12.1 is 12 innings and one out) and runs charged, from scoresheet games only: games recorded only in the app have no outs or runs. A run is charged to the pitcher who let its runner on base, as in the official rules, so a reliever isn\'t charged with the runners he inherited (a pinch runner stays the first pitcher\'s). Runs are all runs: the scoresheets don\'t say which are earned, so there is no ERA.'],
+          ['RA9', 'Runs charged per 9 innings, from scoresheet games.'],
+          ['FIP', 'Fielding-independent pitching: what the pitcher\'s runs per 9 innings would be from strikeouts, walks, hit batters and home runs alone, the things no fielder touches: 13 × HR + 3 × (BB + HBP) − 2 × K, per inning, plus a constant that makes the league\'s FIP equal its RA9. Far apart from RA9, it says the defense and luck on balls in play helped or hurt. From scoresheet games; faded under 3 innings.'],
           ['BABIP against, GB %, LD %, Fly %', 'The same as for hitters, from the batters faced. Ground balls are good for a pitcher, line drives bad.'],
         ] },
         { h: 'Compared with the team' },
@@ -235,6 +253,16 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
       ],
     },
     wpSection(innings, wp),
+    {
+      id: 'help-weights',
+      title: 'Linear weights',
+      blocks: [
+        { p: 'What each way a plate appearance ends is worth in runs, on average, in this league: the RE24 of every walk, single, double and so on in the scoresheet games, averaged (reaching on an error counts as the out it should have been). Until an event has been seen many times, its average is blended with the model\'s own figure, worth ' + PRIOR_VALUE + ' plate appearances. A play\'s RE24 depends on the runners on base; these averages don\'t, so they judge a hitter by what they did, not by when they came up.' },
+        { p: 'The wOBA weight is an event\'s runs above an out, scaled so that the league\'s wOBA equals its on-base percentage.' },
+        ...(weights ? [weights] : []),
+        { p: 'wRAA and wRC+ are worked out from wOBA, and FIP\'s constant from the league\'s runs per 9 innings, all from the games in the sheet (live BP left out). Every team in the sheet counts, so "average" is the league as transcribed, not just our games.' },
+      ],
+    },
     {
       id: 'help-adjusted',
       title: 'Adjusted for opponents',

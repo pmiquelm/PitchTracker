@@ -2,12 +2,15 @@
 // (the PlayByPlay tab). Ported from the claude.ai dashboard so both give the same numbers.
 //
 // The model plays out a half-inning one event at a time: a plate appearance, or with runners on, a
-// base-running play (wild pitch, passed ball or balk; a steal; a runner caught stealing or picked
-// off). Rates come from this league's own games (play-by-play, plus the app's plate appearances from
-// games without play-by-play), pulled toward typical rates while the sample is small. On a single a
-// runner from 2nd scores and one from 1st stops at 2nd; on a double a runner from 1st stops at 3rd.
-// Some outs with a runner on 1st and fewer than two outs are double plays. Games follow the league's
-// rules: 7 innings, the run rule, and extra innings starting with runners on 1st and 2nd.
+// base-running play (wild pitch, passed ball, balk or an advance on an error; a steal; a runner
+// caught stealing or picked off). Rates come from this league's own games (play-by-play, plus the
+// app's plate appearances from games without play-by-play), pulled toward typical rates while the
+// sample is small. Where the runners end up after each kind of event, from each base-out state, is
+// learned from the play-by-play too (advances()), blended with a simple rule worth PRIOR_MOVES
+// plays: on a single a runner from 2nd scores and one from 1st stops at 2nd; on a double a runner
+// from 1st stops at 3rd; on an out the runners hold; some outs with a runner on 1st and fewer than
+// two outs are double plays. Games follow the league's rules: 7 innings, the run rule, and extra
+// innings starting with runners on 1st and 2nd.
 // No DOM, no network.
 
 export const OUTCOMES = [
@@ -21,24 +24,29 @@ export const OUTCOMES = [
 // Base-running and double plays: rough starting guesses, each worth PRIOR_RUN chances.
 export const RUNNING = [
   { outcome: 'dp', label: 'Double play', per: 'outs with a runner on 1st and fewer than 2 outs', prior: 0.12 },
-  { outcome: 'adv', label: 'Wild pitch, passed ball or balk', per: 'plays with runners on', prior: 0.04 },
+  { outcome: 'adv', label: 'Wild pitch, passed ball, balk or advance on an error', per: 'plays with runners on', prior: 0.04 },
   { outcome: 'steal', label: 'Stolen base', per: 'plays with a base open to steal', prior: 0.06 },
   { outcome: 'caught', label: 'Caught stealing or picked off', per: 'plays with a base open to steal', prior: 0.02 },
 ];
 const PRIOR_PA = 50;
 const PRIOR_RUN = 50;
+// How many plays the simple rule for moving runners is worth, in each base-out state and kind of event.
+export const PRIOR_MOVES = 10;
 export const INNINGS = 7; // every game in the league is scheduled for 7 innings
 const RUN_RULE = { 3: 20, 4: 15, 5: 10, 6: 10 }; // game over when a team leads by this many after that inning
 const TIEBREAK_FROM = 8; // extra innings start with runners on 1st and 2nd
-const CODE = { K: 'out', GO: 'out', FO: 'out', LO: 'out', PO: 'out', FC: 'out', DP: 'out', SF: 'out', SH: 'out', SAC: 'out',
-  BB: 'walk', IBB: 'walk', HBP: 'walk', CI: 'walk', '1B': 'single', ROE: 'single', 'K-PB': 'single', 'K-WP': 'single', E: 'single',
+// Every plate-appearance code of the scoresheet notation (skills/scoresheet): a code missing here
+// would leave its plate appearances out of the rates.
+const CODE = { K: 'out', KL: 'out', GO: 'out', FO: 'out', LO: 'out', PO: 'out', FC: 'out', DP: 'out', TP: 'out', SF: 'out', SH: 'out',
+  SAC: 'out', OUT: 'out',
+  BB: 'walk', IBB: 'walk', HBP: 'walk', CI: 'walk', '1B': 'single', ROE: 'single', 'K-PB': 'single', 'K-WP': 'single', 'K-E': 'single', E: 'single',
   '2B': 'double', '3B': 'triple', HR: 'hr' };
 // The app's PlateAppearances result codes.
 const APP_CODE = { K: 'out', GO: 'out', LO: 'out', FO: 'out', DP: 'out', FC: 'out', SAC_BUNT: 'out', SAC_FLY: 'out', OUT_RULE: 'out',
   BB: 'walk', IBB: 'walk', HBP: 'walk', CI: 'walk', '1B': 'single', E_GROUND: 'single', E_LINE: 'single', E_FLY: 'single',
   '2B': 'double', '3B': 'triple', HR: 'hr' };
 // Play-by-play codes of plays between plate appearances.
-const RUN_CODE = { WP: 'adv', PB: 'adv', BK: 'adv', SB: 'steal', 'CS-E': 'steal', CS: 'caught', PK: 'caught', PO: 'caught' };
+const RUN_CODE = { WP: 'adv', PB: 'adv', BK: 'adv', E: 'adv', SB: 'steal', 'CS-E': 'steal', CS: 'caught', PK: 'caught', PO: 'caught' };
 export const BASE_ORDER = [0, 1, 2, 4, 3, 5, 6, 7];
 
 export const baseLabel = (b) => [(b & 1) ? '1' : '_', (b & 2) ? '2' : '_', (b & 4) ? '3' : '_'].join(' ');
@@ -74,28 +82,69 @@ function step(o, b) {
   return { b: 0, outs: 0, runs: pop(b) + 1 };
 }
 
-// Every next event from bases b and o outs: {pr, b, outs, runs}.
-function moves(p, run, b, o) {
+// Every next event from bases b and o outs: {pr, b, outs, runs}. `adv` is advances(): where the
+// runners ended up in this league's games, blended with the simple rule (see the top of the file).
+function moves(p, run, b, o, adv = null) {
   const qa = b ? run.adv || 0 : 0;
   const st = stealTo(b);
   const qs = st != null ? run.steal || 0 : 0;
   const qc = st != null ? run.caught || 0 : 0;
   const pa = 1 - qa - qs - qc;
   const list = [];
-  if (qa) list.push({ pr: qa, b: (b << 1) & 7, outs: 0, runs: (b & 4) ? 1 : 0 });
-  if (qs) list.push({ pr: qs, b: st, outs: 0, runs: 0 });
-  if (qc) list.push({ pr: qc, b: caughtTo(b), outs: 1, runs: 0 });
+  const add = (ev, pr, rule) => { for (const m of blendMoves(rule, adv?.[ev]?.[b * 3 + o])) list.push({ ...m, pr: pr * m.pr }); };
+  if (qa) add('adv', qa, [{ pr: 1, b: (b << 1) & 7, outs: 0, runs: (b & 4) ? 1 : 0 }]);
+  if (qs) add('steal', qs, [{ pr: 1, b: st, outs: 0, runs: 0 }]);
+  if (qc) add('caught', qc, [{ pr: 1, b: caughtTo(b), outs: 1, runs: 0 }]);
   for (const oc of Object.keys(p)) {
     if (!(p[oc] > 0)) continue;
     const s = step(oc, b);
     if (oc === 'out' && (b & 1) && o < 2 && run.dp) {
       // Double play: batter and runner from 1st out; runners on 2nd and 3rd move up (a run counts only if the inning goes on).
       const scores = o === 0 && (b & 4) ? 1 : 0;
-      list.push({ pr: pa * p[oc] * run.dp, b: (b & 2) ? 4 : 0, outs: 2, runs: scores });
-      list.push({ pr: pa * p[oc] * (1 - run.dp), b: s.b, outs: s.outs, runs: s.runs });
-    } else list.push({ pr: pa * p[oc], b: s.b, outs: s.outs, runs: s.runs });
+      add(oc, pa * p[oc], [{ pr: run.dp, b: (b & 2) ? 4 : 0, outs: 2, runs: scores }, { pr: 1 - run.dp, b: s.b, outs: s.outs, runs: s.runs }]);
+    } else add(oc, pa * p[oc], [{ pr: 1, b: s.b, outs: s.outs, runs: s.runs }]);
   }
   return list;
+}
+
+// The rule's moves (chances adding up to 1), blended with what was seen: a Map "bases|outs|runs" →
+// times seen. The rule counts as PRIOR_MOVES plays.
+function blendMoves(rule, seen) {
+  let n = 0;
+  for (const c of seen?.values() || []) n += c;
+  if (!n) return rule;
+  const list = rule.map((m) => ({ ...m, pr: (m.pr * PRIOR_MOVES) / (n + PRIOR_MOVES) }));
+  for (const [k, c] of seen) {
+    const [b, outs, runs] = k.split('|').map(Number);
+    list.push({ pr: c / (n + PRIOR_MOVES), b, outs, runs });
+  }
+  return list;
+}
+
+// The model's event for a play-by-play row: a plate appearance's outcome ('out', 'walk', 'single'…),
+// a base-running play ('adv', 'steal', 'caught'), or null for anything else.
+function eventOf(e) {
+  return (isPa(e) ? CODE[text(e.event_code)] : RUN_CODE[text(e.event_code)]) || null;
+}
+
+// Where the runners ended up after each kind of event, from each base-out state, in the
+// play-by-play: { [event]: 24 Maps (by bases * 3 + outs before) of "bases|outs made|runs" → times }.
+// An event that ends the half-inning ends with the bases empty.
+export function advances(pbp) {
+  const out = {};
+  for (const e of pbp) {
+    const ev = eventOf(e);
+    const o0 = num(e.outs_before) ?? 0;
+    if (!ev || o0 > 2) continue;
+    const o1 = Math.min(3, num(e.outs_after) ?? o0 + (num(e.outs_on_play) ?? 0));
+    if (o1 < o0) continue;
+    const b0 = bits(e.runner_1b_before, e.runner_2b_before, e.runner_3b_before);
+    const b1 = o1 >= 3 ? 0 : bits(e.runner_1b_after, e.runner_2b_after, e.runner_3b_after);
+    const k = `${b1}|${o1 - o0}|${num(e.runs_on_play) ?? 0}`;
+    const m = (out[ev] ??= Array.from({ length: 24 }, () => new Map()))[b0 * 3 + o0];
+    m.set(k, (m.get(k) || 0) + 1);
+  }
+  return out;
 }
 
 // How often each kind of plate appearance and base-running play happened in this league, blended
@@ -135,16 +184,17 @@ export function rates(pbp, appPas) {
   return rows;
 }
 
-// The model from the rates: run expectancy (re), the home team's chance of winning (we) and the
-// expected swing in it on the next play (swing, for leverage).
-export function model(rateRows, innings = INNINGS) {
+// The model from the rates and, when given, where runners moved in the play-by-play (advances()):
+// run expectancy (re), the home team's chance of winning (we) and the expected swing in it on the
+// next play (swing, for leverage).
+export function model(rateRows, innings = INNINGS, adv = null) {
   const p = {};
   const run = {};
   const isRun = new Set(RUNNING.map((r) => r.outcome));
   for (const r of rateRows || []) (isRun.has(r.outcome) ? run : p)[r.outcome] = r.rate;
   const K = 25;
   const mv = [];
-  for (let b = 0; b < 8; b++) for (let o = 0; o < 3; o++) mv[b * 3 + o] = moves(p, run, b, o);
+  for (let b = 0; b < 8; b++) for (let o = 0; o < 3; o++) mv[b * 3 + o] = moves(p, run, b, o, adv);
   // dist[b*3+o][k] = chance of scoring exactly k more runs this half-inning from bases b with o outs.
   let dist = Array.from({ length: 24 }, () => new Array(K).fill(0));
   for (let it = 0; it < 300; it++) {
@@ -205,7 +255,43 @@ export function model(rateRows, innings = INNINGS) {
     }
     return s;
   };
-  return { re, we, swing, innings: N };
+  return { re, we, swing, innings: N, rates: p };
+}
+
+// The runs each plate-appearance outcome is worth on average, from the model alone: the change in
+// run expectancy plus runs scored, over the base-out states in the share an average half-inning
+// visits them, with the runners moving by the simple rule. Only a starting guess for the linear
+// weights (model.js leagueValues), which take the real plays' values once there are some.
+export function outcomeValues(m) {
+  const p = m.rates || {};
+  const visits = new Array(24).fill(0);
+  let cur = new Array(24).fill(0);
+  cur[0] = 1;
+  for (let it = 0; it < 100; it++) {
+    const next = new Array(24).fill(0);
+    for (let s = 0; s < 24; s++) {
+      if (!cur[s]) continue;
+      visits[s] += cur[s];
+      for (const oc of Object.keys(p)) {
+        const t = step(oc, Math.floor(s / 3));
+        const o = (s % 3) + t.outs;
+        if (o < 3) next[t.b * 3 + o] += cur[s] * p[oc];
+      }
+    }
+    cur = next;
+  }
+  const total = visits.reduce((a, v) => a + v, 0);
+  const out = {};
+  for (const o of OUTCOMES) {
+    let v = 0;
+    for (let s = 0; s < 24; s++) {
+      const t = step(o.outcome, Math.floor(s / 3));
+      const outs = (s % 3) + t.outs;
+      v += visits[s] * ((outs >= 3 ? 0 : m.re[t.b * 3 + outs]) - m.re[s] + t.runs);
+    }
+    out[o.outcome] = total ? v / total : 0;
+  }
+  return out;
 }
 
 // Every play's values, keyed "game|event_seq": run expectancy before and after (RE24 = the change

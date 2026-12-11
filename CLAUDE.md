@@ -5,6 +5,7 @@
 - When any file in the app shell changes, bump `VERSION` in `sw.js`. If you add a file, add it to `ASSETS`.
 - The sheet columns are defined twice: `PITCH_COLUMNS`/`PA_COLUMNS` in `js/game.js` and `HEADERS`/`PA_HEADERS` in `apps-script/Code.gs` (a unit test checks they match). Keep them in sync and bump `SCRIPT_VERSION` in `js/sync.js` when the app needs the new script. Existing sheets are re-laid out automatically on the first upload after a deploy (`updateLayout`/`prepareSheet`), so never rely on column positions in old sheets.
 - Bump `VERSION` in `apps-script/Code.gs` on every change to that file: merging to `main` deploys it (`.github/workflows/deploy-apps-script.yml`), and the workflow fails unless the live script reports that version.
+- The team's Google Sheet is in the cloud environment: its id is `$PITCHTRACKER_SHEET_ID` (link: `$PITCHTRACKER_SHEET_URL`). Read it with the Google Sheets connector (docs.google.com itself is blocked by the network; a large range comes back saved to a file, which `buildModel` can run on). Don't ask the user for it.
 - Tests: `npm test` (unit). Browser: serve on port 8765 and run `node tests/e2e.cjs <screenshot-dir>`.
 - `index.html` has a strict Content-Security-Policy. Loading anything from a new host (or inline scripts/styles) needs a deliberate CSP change, so don't work around it.
 - `js/vendor/qrcodegen.js` is vendored third-party code, pinned by checksum in `tests/vendor.test.js`. Never edit it by hand; to update, rebuild from a tagged upstream release as described in its header and update the pinned checksum.

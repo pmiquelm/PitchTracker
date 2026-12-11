@@ -7,7 +7,8 @@
 // takes its plate appearances from the PlateAppearances tab and its pitches from Pitches.
 
 import { gameDate, gameNumber, PA_RESULTS } from '../js/game.js';
-import { rates as wpRates, model as wpModel, valuePlays, reTable, seasonValues, sumValues } from './winprob.js';
+import { rates as wpRates, model as wpModel, valuePlays, reTable, seasonValues, sumValues, advances,
+  outcomeValues } from './winprob.js';
 
 export const NO_TEAM = 'No team entered';
 
@@ -41,7 +42,7 @@ function groupBy(list, keyOf) {
 export function outcomeOf(code) {
   const c = text(code).toUpperCase();
   if (!c) return '';
-  if (/^K(\b|-|$)/.test(c)) return 'K';
+  if (c === 'K' || c === 'KL' || /^K-/.test(c)) return 'K'; // KL: looking; K-PB, K-WP, K-E: reached
   if (c === 'BB' || c === 'IBB') return 'BB';
   if (c === 'HBP') return 'HBP';
   if (['1B', '2B', '3B', 'HR'].includes(c)) return c;
@@ -239,9 +240,10 @@ export function buildModel(data) {
     return pitches;
   };
 
-  // Run and win values for every scoresheet play (winprob.js).
+  // Run and win values for every scoresheet play (winprob.js), with runners moving as they did in
+  // this league's play-by-play.
   const rateRows = wpRates(pbp, appPas);
-  const runModel = wpModel(rateRows);
+  const runModel = wpModel(rateRows, undefined, advances(pbp));
   const values = valuePlays(pbp, runModel);
 
   const plays = [];
@@ -256,6 +258,7 @@ export function buildModel(data) {
   // ---- games with a scoresheet ----
   for (const [game, events] of pbpByGame) {
     events.sort((a, b) => (num(a.event_seq) ?? 0) - (num(b.event_seq) ?? 0));
+    const charged = chargedRuns(events);
     const app = (appPasByGame.get(game) || []).filter((p) => text(p.result))
       .sort((a, b) => (num(a.pa_number) ?? 0) - (num(b.pa_number) ?? 0));
     const appByHalf = groupBy(app, (p) => halfKey(p.inning, p.half));
@@ -303,6 +306,8 @@ export function buildModel(data) {
         bases: isPa ? (num(e.bases) ?? BASES[out] ?? 0) : 0,
         rbi: num(e.rbi) ?? 0,
         runs: num(e.runs_on_play) ?? 0,
+        outsOnPlay: num(e.outs_on_play),
+        charged: charged.get(text(e.event_seq)) || 0,
         outsBefore: num(e.outs_before),
         basesBefore: text(e.base_state_before),
         awayBefore: num(e.away_score_before),
@@ -358,14 +363,110 @@ export function buildModel(data) {
   }
   pitchVideoTimes(plays);
 
+  // The league's linear weights and constants (wOBA, wRC+, FIP), shared by every play for line().
+  const league = leagueValues(plays, runModel);
+  for (const p of plays) p.lg = league;
+
   return {
     plays,
     games: buildGames(plays, videoLinks, scoresheetLinks),
     // The fitted model too (fit.we, fit.re, fit.swing), and the average swing of a plate appearance
     // (leverage 1), for the worked examples on the "How the numbers work" page.
-    runModel: { rates: rateRows, re: reTable(runModel, values), fit: runModel, avgSwing: avgSwing(values) },
+    runModel: { rates: rateRows, re: reTable(runModel, values), fit: runModel, avgSwing: avgSwing(values), league },
   };
 }
+
+// ---- runs charged to pitchers ----
+// A run is charged to the pitcher who let its runner on base, as in the official rules: a reliever
+// isn't charged with the runners he inherited. The play-by-play names the runners on each base, so
+// each runner is followed from the play he reached on (a pinch runner takes over his runner's
+// play). When runners leave the bases on a play that scores runs, the lead runners are the ones who
+// scored. A runner nobody let on (the runner placed on 2nd in extra innings) is charged to the
+// pitcher on the mound when he scores. One game's PlayByPlay rows in order → Map event_seq → runs
+// charged to that play's pitcher (they add up to the game's runs).
+export function chargedRuns(events) {
+  const out = new Map();
+  const charge = (seq) => out.set(seq, (out.get(seq) || 0) + 1);
+  let half = null;
+  let names = ['', '', ''];
+  let from = [null, null, null]; // the play each runner reached on
+  for (const e of events) {
+    const h = `${text(e.inning)}|${text(e.half).toLowerCase()}`;
+    if (h !== half) { half = h; names = ['', '', '']; from = [null, null, null]; }
+    const seq = text(e.event_seq);
+    const pa = yes(e.is_pa);
+    const batter = text(e.batter);
+    const before = [e.runner_1b_before, e.runner_2b_before, e.runner_3b_before].map(text);
+    const after = [e.runner_1b_after, e.runner_2b_after, e.runner_3b_after].map(text);
+    const origin = before.map((n, i) => (n && n === names[i] ? from[i] : null));
+    const runs = num(e.runs_on_play) ?? 0;
+    if (runs > 0) {
+      const left = [2, 1, 0].filter((i) => before[i] && !after.includes(before[i])).map((i) => origin[i]);
+      if (pa && batter && !after.includes(batter)) left.push(seq);
+      for (let k = 0; k < runs; k++) charge(left[k] ?? seq);
+    }
+    from = after.map((n, i) => {
+      if (!n) return null;
+      const j = before.indexOf(n);
+      if (j >= 0) return origin[j];
+      return pa && n === batter ? seq : origin[i];
+    });
+    names = after;
+  }
+  return out;
+}
+
+// ---- linear weights: wOBA, wRC+ and FIP ----
+// Each plate appearance's class for wOBA: the events it weighs, and the outs (a strikeout, an out,
+// a fielder's choice, reaching on an error, a sacrifice fly). Intentional walks, sacrifice bunts
+// and catcher's interference are left out, as in the usual wOBA.
+export const WOBA_EVENTS = ['BB', 'HBP', '1B', '2B', '3B', 'HR'];
+export const wobaClass = (p) => (!p.isPa || text(p.code).toUpperCase() === 'IBB' ? null
+  : WOBA_EVENTS.includes(p.outcome) ? p.outcome : ['K', 'OUT', 'FC', 'ROE', 'SF'].includes(p.outcome) ? 'OUT' : null);
+// How many plate appearances the model's own value of an event is worth, against the average of
+// the real ones (RE24, as if any error had been made: reaching on an error is the out it should be).
+export const PRIOR_VALUE = 20;
+const VALUE_OF = { BB: 'walk', HBP: 'walk', '1B': 'single', '2B': 'double', '3B': 'triple', HR: 'hr', OUT: 'out' };
+
+// The league's constants, from its games (live BP left out): each event's run value, the wOBA
+// weights (run value above an out, scaled so the league's wOBA equals its OBP), runs per plate
+// appearance (for wRC+), and runs per 9 innings and the FIP constant (from scoresheet games, the
+// only ones with outs and runs).
+export function leagueValues(plays, fit) {
+  const prior = outcomeValues(fit);
+  const games = plays.filter((p) => p.session === 'game');
+  const sum = {};
+  const n = {};
+  for (const p of games) {
+    const c = wobaClass(p);
+    if (!c || !p.wp) continue;
+    sum[c] = (sum[c] || 0) + p.wp.re24Clean;
+    n[c] = (n[c] || 0) + 1;
+  }
+  const runValue = Object.fromEntries(Object.entries(VALUE_OF).map(([c, k]) => [c, ((sum[c] || 0) + PRIOR_VALUE * prior[k]) / ((n[c] || 0) + PRIOR_VALUE)]));
+  const pas = games.filter((p) => p.isPa);
+  const counted = pas.filter(wobaClass);
+  const above = (c) => runValue[c] - runValue.OUT;
+  const raw = ratio(counted.reduce((a, p) => a + (wobaClass(p) === 'OUT' ? 0 : above(wobaClass(p))), 0), counted.length);
+  const onBase = pas.filter((p) => p.hit || p.outcome === 'BB' || p.outcome === 'HBP').length;
+  const obp = ratio(onBase, pas.filter((p) => p.ab || ['BB', 'HBP', 'SF'].includes(p.outcome)).length);
+  const scale = raw && obp ? obp / raw : null;
+  const weights = Object.fromEntries(Object.keys(VALUE_OF).map((c) => [c, scale === null || c === 'OUT' ? 0 : above(c) * scale]));
+  const sheet = games.filter((p) => p.source === 'pbp');
+  const sheetPas = sheet.filter((p) => p.isPa);
+  const outs = sheet.reduce((a, p) => a + (p.outsOnPlay ?? 0), 0);
+  const runs = sheet.reduce((a, p) => a + p.runs, 0);
+  const ra9 = ratio(27 * runs, outs);
+  const fipCore = outs ? fipPoints(sheetPas) / (outs / 3) : null;
+  return {
+    runValue, weights, scale, woba: scale === null ? null : obp,
+    runsPerPa: ratio(runs, sheetPas.length), ra9, fipConstant: ra9 === null || fipCore === null ? null : ra9 - fipCore,
+  };
+}
+
+// 13 per home run, 3 per walk or hit batter, −2 per strikeout: the FIP numerator.
+const FIP_POINTS = { HR: 13, BB: 3, HBP: 3, K: -2 };
+const fipPoints = (pas) => pas.reduce((a, p) => a + (FIP_POINTS[p.outcome] ?? 0), 0);
 
 // The average expected swing in win probability over every plate appearance: what leverage 1 is.
 function avgSwing(values) {
@@ -392,6 +493,8 @@ function appPlay(game, row, code, out, pitches) {
     bases: BASES[out] || 0,
     rbi: 0,
     runs: 0,
+    outsOnPlay: null, // innings pitched and runs allowed come from scoresheet games only
+    charged: 0,
     outsBefore: null,
     basesBefore: '',
     awayBefore: null,
@@ -612,6 +715,21 @@ export function line(plays) {
   // ball in play in the park (sacrifice flies count, as in the usual BABIP).
   s.babipDen = s.ab - s.k - s.hr + s.sf;
   s.babip = ratio(s.h - s.hr, s.babipDen);
+  // wOBA, wRAA and wRC+, with the league's weights (leagueValues, on every play built by buildModel).
+  const lg = plays.find((p) => p.lg)?.lg || null;
+  const counted = pas.filter(wobaClass);
+  s.wobaPa = counted.length;
+  s.woba = lg?.scale ? ratio(counted.reduce((x, p) => x + lg.weights[wobaClass(p)], 0), counted.length) : null;
+  s.wraa = s.woba === null ? null : ((s.woba - lg.woba) / lg.scale) * s.wobaPa;
+  s.wrcPlus = s.wraa === null || !lg.runsPerPa || !s.pa ? null : 100 * (s.wraa / s.pa + lg.runsPerPa) / lg.runsPerPa;
+  // For a pitcher: outs recorded and runs charged (scoresheet games), runs allowed per 9 innings,
+  // and FIP on the same scale as runs allowed per 9.
+  const sheet = plays.filter((p) => p.source === 'pbp');
+  s.outs = sheet.reduce((x, p) => x + (p.outsOnPlay ?? 0), 0);
+  s.ra = sheet.reduce((x, p) => x + (p.charged || 0), 0);
+  s.ra9 = ratio(27 * s.ra, s.outs);
+  s.fip = s.outs && lg?.fipConstant !== null && lg?.fipConstant !== undefined
+    ? fipPoints(sheet.filter((p) => p.isPa)) / (s.outs / 3) + lg.fipConstant : null;
   return s;
 }
 
