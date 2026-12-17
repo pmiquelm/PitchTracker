@@ -310,7 +310,7 @@ export function helpSections({ priorChances, innings, fit = null, avgSwing = nul
           ['Top 5', 'Each board shows the top five, for one team or all teams. Ties share a rank.'],
           ['Streaks', 'Carry over from one game to the next in date order (GAME 1 before GAME 2 on the same day). "Active" means the player\'s latest chance kept it going.'],
           ['Rate boards', 'Need a minimum sample, given under each board\'s title (for example at least 10 swings).'],
-          ['Recorded results', 'Boards about hits, outs and reaching base use games whose results are recorded (scoresheet or app).'],
+          ['Recorded results', 'Boards about hits, outs, reaching base, strikeouts and walks use games whose results are recorded (scoresheet or app), so a game scored only on paper counts even with no pitches tracked. Boards about pitches (freezes, whiffs, counts) need the tracked pitches.'],
         ] },
       ],
     },

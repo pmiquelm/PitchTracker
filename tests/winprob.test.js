@@ -109,6 +109,15 @@ test('leaderboards from plays: streaks across games in date order, rates with a 
   assert.deepEqual(all.h_k.map((r) => [r.who, r.team, r.value]), [['Bob', 'Them', 1], ['Bob', 'Us', 1]]);
   assert.deepEqual(leaderboards(more, games, 'pit', null).p_k.map((r) => [r.who, r.team]), [['P', 'Them'], ['Q', 'Us']]);
   assert.equal(b.h_k[0].team, 'Us');
+  // Strikeouts and walks are results: a scoresheet plate appearance with no tracked pitches counts.
+  const paper = [...plays, play('2026-04-02 G', 3, 'Cy', 'K', []), play('2026-04-02 G', 4, 'Cy', 'K', []), play('2026-04-02 G', 5, 'Bob', 'BB', [])];
+  const pp = leaderboards(paper, games, 'pit', 'Them');
+  assert.deepEqual(pp.p_k.map((r) => [r.who, r.value, r.detail]), [['P', 3, 'in 6 PA']]);
+  assert.deepEqual(pp.p_walks.map((r) => [r.who, r.value]), [['P', 2]]);
+  assert.deepEqual(pp.p_bb_rate.map((r) => [r.who, r.value, r.detail]), [['P', 33, '2 of 6 batters']]);
+  const ph = leaderboards(paper, games, 'hit', 'Us');
+  assert.deepEqual(ph.h_k.map((r) => [r.who, r.value]), [['Cy', 2], ['Bob', 1]]);
+  assert.deepEqual(ph.h_walks.map((r) => [r.who, r.value]), [['Ann', 1], ['Bob', 1]]);
 });
 
 // Three plays with made-up values: Ann reaches on Fred's error, Pinch (who never bats) steals on
