@@ -16,7 +16,7 @@ export const BOARDS = {
     { id: 'h_onbase_streak', good: true, title: 'On base in a row', note: 'Hits, walks and hit by pitch, plate appearance after plate appearance.', unit: 'PA', fmt: 'int' },
     { id: 'h_contact_rate', good: true, title: 'Best contact rate', note: 'Swings that made contact. At least 10 swings.', unit: 'Contact', fmt: 'pct' },
     { id: 'h_chase_low', good: true, title: 'Lowest chase rate', note: 'At least 10 pitches out of the zone.', unit: 'Chase', fmt: 'pct' },
-    { id: 'h_walks', good: true, title: 'Most walks', note: '', unit: 'BB', fmt: 'int' },
+    { id: 'h_walks', good: true, title: 'Most walks', note: 'From games with recorded results (scoresheet or app).', unit: 'BB', fmt: 'int' },
     { id: 'h_hits', good: true, title: 'Most hits', note: 'From games with recorded results.', unit: 'H', fmt: 'int' },
     { id: 'h_ppa', good: true, title: 'Most pitches per plate appearance', note: 'Works the count. At least 5 PA.', unit: 'P/PA', fmt: 'dec' },
     { id: 'h_freeze_low', good: true, title: 'Lowest freeze rate', note: 'Rarely caught looking at strike three. At least 10 two-strike pitches in the zone.', unit: 'Freeze', fmt: 'pct' },
@@ -27,7 +27,7 @@ export const BOARDS = {
     { id: 'h_out_streak', good: false, title: 'Outs in a row', note: 'From games with recorded results.', unit: 'PA', fmt: 'int' },
     { id: 'h_whiff_rate', good: false, title: 'Highest whiff rate', note: 'At least 10 swings.', unit: 'Whiff', fmt: 'pct' },
     { id: 'h_chase_high', good: false, title: 'Highest chase rate', note: 'At least 10 pitches out of the zone.', unit: 'Chase', fmt: 'pct' },
-    { id: 'h_k', good: false, title: 'Most strikeouts', note: '', unit: 'K', fmt: 'int' },
+    { id: 'h_k', good: false, title: 'Most strikeouts', note: 'From games with recorded results (scoresheet or app).', unit: 'K', fmt: 'int' },
     { id: 'h_k_looking', good: false, title: 'Most freezes', note: 'Called third strikes, no swing (strikeouts looking).', unit: 'ꓘ', fmt: 'int' },
     { id: 'h_freeze_rate', good: false, title: 'Highest freeze rate', note: '2-strike pitches in the zone taken for strike three. At least 10.', unit: 'Freeze', fmt: 'pct' },
     { id: 'h_freeze_fb', good: false, title: 'Most frozen by fastballs', note: 'Freeze rate on 2-strike fastballs in the zone. At least 5.', unit: 'FB', fmt: 'pct' },
@@ -41,7 +41,7 @@ export const BOARDS = {
     { id: 'p_retired_streak', good: true, title: 'Batters retired in a row', note: 'From games with recorded results.', unit: 'Batters', fmt: 'int' },
     { id: 'p_csw', good: true, title: 'Best CSW', note: 'Called plus swinging strikes. At least 30 pitches.', unit: 'CSW', fmt: 'pct' },
     { id: 'p_whiff', good: true, title: 'Best whiff rate', note: 'Swings missed. At least 10 swings against.', unit: 'Whiff', fmt: 'pct' },
-    { id: 'p_k', good: true, title: 'Most strikeouts', note: '', unit: 'K', fmt: 'int' },
+    { id: 'p_k', good: true, title: 'Most strikeouts', note: 'From games with recorded results (scoresheet or app).', unit: 'K', fmt: 'int' },
     { id: 'p_fps_rate', good: true, title: 'Best first-pitch strike rate', note: 'At least 5 batters faced.', unit: 'FPS', fmt: 'pct' },
     { id: 'p_freezes', good: true, title: 'Most freezes', note: 'Called third strikes, no swing.', unit: 'ꓘ', fmt: 'int' },
     { id: 'p_freeze_rate', good: true, title: 'Best freeze rate', note: '2-strike pitches in the zone taken for strike three. At least 10.', unit: 'Freeze', fmt: 'pct' },
@@ -52,8 +52,8 @@ export const BOARDS = {
     { id: 'p_ball_streak', good: false, title: 'Balls in a row', note: '', unit: 'Pitches', fmt: 'int' },
     { id: 'p_fpb_streak', good: false, title: 'First-pitch balls in a row', note: 'Batter after batter.', unit: 'Batters', fmt: 'int' },
     { id: 'p_reached_streak', good: false, title: 'Batters reaching base in a row', note: "Hits, walks, hit by pitch, errors and fielder's choices. From games with recorded results.", unit: 'Batters', fmt: 'int' },
-    { id: 'p_walks', good: false, title: 'Most walks', note: '', unit: 'BB', fmt: 'int' },
-    { id: 'p_bb_rate', good: false, title: 'Highest walk rate', note: 'At least 5 batters faced.', unit: 'BB %', fmt: 'pct' },
+    { id: 'p_walks', good: false, title: 'Most walks', note: 'From games with recorded results (scoresheet or app).', unit: 'BB', fmt: 'int' },
+    { id: 'p_bb_rate', good: false, title: 'Highest walk rate', note: 'From games with recorded results. At least 5 batters faced.', unit: 'BB %', fmt: 'pct' },
     { id: 'p_three_ball', good: false, title: 'Most 3-ball counts', note: 'Batters who got to three balls.', unit: 'Batters', fmt: 'int' },
     { id: 'p_ball_rate', good: false, title: 'Highest ball rate', note: 'At least 30 pitches.', unit: 'Balls', fmt: 'pct' },
   ],
@@ -108,7 +108,7 @@ export function top(rows, low) {
 
 function agg(ps) {
   const c = { pitches: ps.length, swings: 0, whiffs: 0, strikes: 0, csw: 0, outZone: 0, chases: 0, first: 0, firstStrikes: 0,
-    twok: 0, freezes: 0, k: 0, bb: 0, twok_FB: 0, freezes_FB: 0, twok_CB: 0, freezes_CB: 0 };
+    twok: 0, freezes: 0, twok_FB: 0, freezes_FB: 0, twok_CB: 0, freezes_CB: 0 };
   const pas = new Set();
   for (const p of ps) {
     pas.add(p.paKey);
@@ -120,12 +120,9 @@ function agg(ps) {
     if (p.inPa === 1) { c.first += 1; if (!ball(p)) c.firstStrikes += 1; }
     if (twoK(p)) { c.twok += 1; if (p.type === 'FB' || p.type === 'CB') c[`twok_${p.type}`] += 1; }
     if (frozen(p)) { c.freezes += 1; if (p.type === 'FB' || p.type === 'CB') c[`freezes_${p.type}`] += 1; }
-    if (p.paEnd === 'strikeout') c.k += 1;
-    if (p.paEnd === 'walk') c.bb += 1;
   }
   c.pas = pas.size;
   c.ppa = c.pas ? Math.round((10 * c.pitches) / c.pas) / 10 : null;
-  c.bbPct = pct(c.bb, c.pas);
   return c;
 }
 
@@ -180,6 +177,9 @@ export function leaderboards(plays, games, side, team) {
     return { ...person(k), value: three.size, n: all.size, detail: `of ${all.size} batters` };
   });
   const hits = [...byPa].map(([k, list]) => ({ ...person(k), value: list.filter((p) => p.hit).length, detail: `in ${list.length} PA` }));
+  // Strikeouts and walks are results, so they come from every plate appearance with one (scoresheet or
+  // app), not only the ones whose pitches were tracked.
+  const results = (cat) => [...byPa].map(([k, list]) => ({ ...person(k), value: list.filter((p) => p.category === cat).length, pas: list.length, detail: `in ${list.length} PA` }));
 
   const out = {};
   const add = (id, rows, low) => { out[id] = top(rows, low); };
@@ -206,7 +206,7 @@ export function leaderboards(plays, games, side, team) {
     add('h_onbase_streak', paStreak(onBase));
     add('h_contact_rate', rate('whiffs', 'swings', 10, 'swings missed').map((r) => ({ ...r, value: r.value == null ? null : 100 - r.value })));
     add('h_chase_low', rate('chases', 'outZone', 10, 'pitches out of the zone chased'), true);
-    add('h_walks', count('bb'));
+    add('h_walks', results('walk'));
     add('h_hits', hits);
     add('h_ppa', aggs.filter((a) => a.pas >= 5).map((a) => ({ who: a.who, team: a.team, value: a.ppa, n: a.pas, detail: `${a.pitches} pitches, ${a.pas} PA` })));
     add('h_freeze_low', rate('freezes', 'twok', 10, 'two-strike pitches in the zone'), true);
@@ -215,7 +215,7 @@ export function leaderboards(plays, games, side, team) {
     add('h_out_streak', paStreak(retired));
     add('h_whiff_rate', rate('whiffs', 'swings', 10, 'swings missed'));
     add('h_chase_high', rate('chases', 'outZone', 10, 'pitches out of the zone chased'));
-    add('h_k', count('k'));
+    add('h_k', results('strikeout'));
     add('h_k_looking', count('freezes'));
     add('h_freeze_rate', rate('freezes', 'twok', 10, 'two-strike pitches in the zone'));
     add('h_freeze_fb', rate('freezes_FB', 'twok_FB', 5, 'two-strike fastballs in the zone'));
@@ -226,7 +226,7 @@ export function leaderboards(plays, games, side, team) {
     add('p_retired_streak', paStreak(retired));
     add('p_csw', rate('csw', 'pitches', 30, 'pitches'));
     add('p_whiff', rate('whiffs', 'swings', 10, 'swings missed'));
-    add('p_k', count('k'));
+    add('p_k', results('strikeout'));
     add('p_fps_rate', rate('firstStrikes', 'first', 5, 'first pitches'));
     add('p_freezes', count('freezes'));
     add('p_freeze_rate', rate('freezes', 'twok', 10, 'two-strike pitches in the zone'));
@@ -235,8 +235,8 @@ export function leaderboards(plays, games, side, team) {
     add('p_ball_streak', streak(() => true, ball));
     add('p_fpb_streak', streak((p) => p.inPa === 1, ball));
     add('p_reached_streak', paStreak(reached));
-    add('p_walks', count('bb'));
-    add('p_bb_rate', aggs.filter((a) => a.pas >= 5).map((a) => ({ who: a.who, team: a.team, value: a.bbPct, n: a.pas, detail: `${a.bb} of ${a.pas} batters` })));
+    add('p_walks', results('walk'));
+    add('p_bb_rate', results('walk').filter((r) => r.pas >= 5).map((r) => ({ ...r, value: pct(r.value, r.pas), n: r.pas, detail: `${r.value} of ${r.pas} batters` })));
     add('p_three_ball', threeBall);
     add('p_ball_rate', aggs.filter((a) => a.pitches >= 30).map((a) => ({ who: a.who, team: a.team, value: pct(a.pitches - a.strikes, a.pitches), n: a.pitches, detail: `${a.pitches - a.strikes} of ${a.pitches} pitches` })));
   }
